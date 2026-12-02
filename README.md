@@ -39,6 +39,8 @@ app\build\outputs\apk\release\app-release.apk
 
 ## 車機系統需求
 
-SLauncher 使用公開 Android `ActivityOptions.setLaunchBounds()` API，將左右 App task 要求為 60% / 40% freeform 視窗。車機 ROM 必須宣告 `FEATURE_FREEFORM_WINDOW_MANAGEMENT`；不支援時 Launcher 會顯示提示，且不會退回 50/50 並排模式。
+SLauncher 使用公開 Android `ActivityOptions.setLaunchBounds()` API，將左右 App task 要求為 60% / 40% 視窗邊界。車機 ROM 必須同時宣告且真正支援 `FEATURE_FREEFORM_WINDOW_MANAGEMENT`。普通 APK 無法呼叫 Framework 的 windowing-mode system API，也無法在 OEM 只開放 1:1 分屏時強制切成 freeform。
+
+只支援原生 50:50 分屏的車機會改用 `FLAG_ACTIVITY_LAUNCH_ADJACENT` 開啟兩個 App，並顯示提示。普通 APK 無法調整這類 OEM 分屏的固定 1:1 分隔線。
 
 普通 APK 不能把任意第三方 App Activity 真正嵌入自己的 View 或 Compose 結構，也不能覆蓋 OEM 對多視窗大小、裝飾欄、焦點或輸入法的政策。若車機需要無視系統政策的固定 3:2 內嵌視窗，必須修改 ROM Framework，或使用 system-signing 的 OEM 版本。

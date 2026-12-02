@@ -77,15 +77,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchSplitScreen(leftApp: InstalledApp, rightApp: InstalledApp) {
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)) {
-            showMessage("此車機未開放 freeform 多視窗；一般 APK 無法建立 3:2 的雙 App 視窗")
-            return
-        }
-
         val leftIntent = repository.getLaunchIntent(leftApp.packageName)
         val rightIntent = repository.getLaunchIntent(rightApp.packageName)
         if (leftIntent == null || rightIntent == null) {
             showMessage("無法開啟已移除或停用的 App，請重新選擇")
+            return
+        }
+
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)) {
+            launchNativeSplitScreen(leftIntent, rightIntent)
             return
         }
 
@@ -114,11 +114,11 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(
                 leftIntent,
-                ActivityOptions.makeBasic().setLaunchBounds(leftBounds).toBundle(),
+                freeformOptions(leftBounds),
             )
             startActivity(
                 rightIntent,
-                ActivityOptions.makeBasic().setLaunchBounds(rightBounds).toBundle(),
+                freeformOptions(rightBounds),
             )
         } catch (error: ActivityNotFoundException) {
             showMessage("找不到 App 啟動入口：${error.message.orEmpty()}")
@@ -126,6 +126,24 @@ class MainActivity : ComponentActivity() {
             showMessage("系統不允許啟動所選 App：${error.message.orEmpty()}")
         }
     }
+
+    private fun launchNativeSplitScreen(leftIntent: Intent, rightIntent: Intent) {
+        rightIntent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        showMessage("此車機只提供原生 1:1 分屏；普通 APK 無法改成 3:2")
+        try {
+            startActivity(leftIntent)
+            startActivity(rightIntent)
+        } catch (error: ActivityNotFoundException) {
+            showMessage("找不到 App 啟動入口：${error.message.orEmpty()}")
+        } catch (error: SecurityException) {
+            showMessage("系統不允許原生分屏啟動：${error.message.orEmpty()}")
+        }
+    }
+
+    private fun freeformOptions(bounds: Rect): Bundle =
+        ActivityOptions.makeBasic()
+            .setLaunchBounds(bounds)
+            .toBundle()
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -215,7 +233,7 @@ private fun LauncherScreen(
                     ),
                     modifier = Modifier.height(52.dp),
                 ) {
-                    Text("以 3:2 啟動", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("啟動雙視窗", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
