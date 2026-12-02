@@ -16,6 +16,20 @@ APK 位置：
 app\build\outputs\apk\debug\app-debug.apk
 ```
 
+建立可安裝的 Release APK：
+
+```powershell
+.\gradlew.bat :app:assembleRelease
+```
+
+Release APK 位置：
+
+```text
+app\build\outputs\apk\release\app-release.apk
+```
+
+目前 Release build 為了方便原型安裝而使用 Android debug signing key；正式對外發布前應建立受保護的專用 release keystore，並在 CI/本機安全地設定簽章憑證。
+
 ## 在車機上使用
 
 1. 安裝 `app-debug.apk`。
