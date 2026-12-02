@@ -1,0 +1,459 @@
+package com.slauncher.dual
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.app.ActivityOptions
+import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+
+class MainActivity : ComponentActivity() {
+    private lateinit var repository: LauncherRepository
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        repository = LauncherRepository(applicationContext)
+
+        setContent {
+            SLauncherTheme {
+                LauncherScreen(
+                    repository = repository,
+                    onLaunch = ::launchSplitScreen,
+                    onMessage = ::showMessage,
+                )
+            }
+        }
+    }
+
+    private fun launchSplitScreen(leftApp: InstalledApp, rightApp: InstalledApp) {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)) {
+            showMessage("此車機未開放 freeform 多視窗；一般 APK 無法建立 3:2 的雙 App 視窗")
+            return
+        }
+
+        val leftIntent = repository.getLaunchIntent(leftApp.packageName)
+        val rightIntent = repository.getLaunchIntent(rightApp.packageName)
+        if (leftIntent == null || rightIntent == null) {
+            showMessage("無法開啟已移除或停用的 App，請重新選擇")
+            return
+        }
+
+        val displayBounds = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            windowManager.currentWindowMetrics.bounds
+        } else {
+            @Suppress("DEPRECATION")
+            android.util.DisplayMetrics().also { windowManager.defaultDisplay.getMetrics(it) }.let {
+                Rect(0, 0, it.widthPixels, it.heightPixels)
+            }
+        }
+        val splitX = displayBounds.left + displayBounds.width() * 3 / 5
+        val leftBounds = Rect(
+            displayBounds.left,
+            displayBounds.top,
+            splitX,
+            displayBounds.bottom,
+        )
+        val rightBounds = Rect(
+            splitX,
+            displayBounds.top,
+            displayBounds.right,
+            displayBounds.bottom,
+        )
+
+        try {
+            startActivity(
+                leftIntent,
+                ActivityOptions.makeBasic().setLaunchBounds(leftBounds).toBundle(),
+            )
+            startActivity(
+                rightIntent,
+                ActivityOptions.makeBasic().setLaunchBounds(rightBounds).toBundle(),
+            )
+        } catch (error: ActivityNotFoundException) {
+            showMessage("找不到 App 啟動入口：${error.message.orEmpty()}")
+        } catch (error: SecurityException) {
+            showMessage("系統不允許啟動所選 App：${error.message.orEmpty()}")
+        }
+    }
+
+    private fun showMessage(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+private fun LauncherScreen(
+    repository: LauncherRepository,
+    onLaunch: (InstalledApp, InstalledApp) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
+    var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var selectingSide by remember { mutableStateOf<Side?>(null) }
+
+    LaunchedEffect(repository) {
+        apps = repository.loadApps()
+        leftApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
+        rightApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
+    }
+
+    if (selectingSide != null) {
+        AppPicker(
+            title = if (selectingSide == Side.LEFT) "選擇左側 App" else "選擇右側 App",
+            apps = apps,
+            onDismiss = { selectingSide = null },
+            onSelect = { selected ->
+                val side = selectingSide ?: return@AppPicker
+                when (side) {
+                    Side.LEFT -> leftApp = selected
+                    Side.RIGHT -> rightApp = selected
+                }
+                repository.savePackage(side, selected.packageName)
+                selectingSide = null
+            },
+        )
+    }
+
+    BackHandler(enabled = selectingSide != null) {
+        selectingSide = null
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color(0xFF090D17),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 36.dp, vertical = 22.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(
+                        text = "SLAUNCHER",
+                        color = Color.White,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 4.sp,
+                    )
+                    Text(
+                        text =                         "1920 × 720・3:2 雙 App 工作區",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 15.sp,
+                    )
+                }
+                Button(
+                    onClick = {
+                        val left = leftApp
+                        val right = rightApp
+                        when {
+                            left == null || right == null -> onMessage("請先選擇左右兩側的 App")
+                            left.packageName == right.packageName ->
+                                onMessage("左右兩側請選擇不同的 App")
+                            else -> onLaunch(left, right)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF22C55E),
+                        contentColor = Color(0xFF052E16),
+                    ),
+                    modifier = Modifier.height(52.dp),
+                ) {
+                    Text("以 3:2 啟動", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                AppPane(
+                    title = "LEFT",
+                    accent = Color(0xFF38BDF8),
+                    app = leftApp,
+                    modifier = Modifier.weight(3f),
+                    onClick = { selectingSide = Side.LEFT },
+                )
+                AppPane(
+                    title = "RIGHT",
+                    accent = Color(0xFFF97316),
+                    app = rightApp,
+                    modifier = Modifier.weight(2f),
+                    onClick = { selectingSide = Side.RIGHT },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppPane(
+    title: String,
+    accent: Color,
+    app: InstalledApp?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
+        border = androidx.compose.foundation.BorderStroke(2.dp, accent.copy(alpha = 0.65f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(28.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    color = accent,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.sp,
+                )
+                Text(
+                    text = "點此選擇",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 14.sp,
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (app == null) {
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(accent.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("+", color = accent, fontSize = 48.sp, fontWeight = FontWeight.Light)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = "尚未選擇 App",
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "從已安裝 App 清單選擇",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 15.sp,
+                    )
+                } else {
+                    AppIcon(app = app, size = 92)
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = app.label,
+                        color = Color.White,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = app.packageName,
+                        color = Color(0xFF94A3B8),
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "視窗相容性由車機系統決定",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+
+            Text(
+                text =                 "會要求 Android 以 60:40 freeform 視窗開啟；車機 ROM 必須開放此功能。",
+                color = Color(0xFF64748B),
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppPicker(
+    title: String,
+    apps: List<InstalledApp>,
+    onDismiss: () -> Unit,
+    onSelect: (InstalledApp) -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.72f)
+                .fillMaxHeight(0.84f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, top = 16.dp, end = 12.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = onDismiss) {
+                        Text("關閉", color = Color(0xFF38BDF8))
+                    }
+                }
+
+                if (apps.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("找不到可啟動的 App", color = Color(0xFF94A3B8))
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(apps, key = { it.packageName }) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(app) }
+                                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIcon(app = app, size = 48)
+                                Spacer(Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        color = Color.White,
+                                        fontSize = 17.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        color = Color(0xFF64748B),
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = "可選",
+                                    color = Color(0xFF4ADE80),
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(app: InstalledApp, size: Int) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { context ->
+            android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setImageDrawable(app.icon)
+            }
+        },
+        update = { it.setImageDrawable(app.icon) },
+        modifier = Modifier.size(size.dp),
+    )
+}
+
+@Composable
+private fun SLauncherTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = lightColorScheme(
+            primary = Color(0xFF38BDF8),
+            background = Color(0xFF090D17),
+            surface = Color(0xFF111827),
+        ),
+        content = content,
+    )
+}
