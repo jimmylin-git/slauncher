@@ -718,7 +718,12 @@ private fun AppSidebar(
                 .clickable(onClick = onOpenDrawer),
             contentAlignment = Alignment.Center,
         ) {
-            Text("▦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White),
+            )
         }
     }
 }
