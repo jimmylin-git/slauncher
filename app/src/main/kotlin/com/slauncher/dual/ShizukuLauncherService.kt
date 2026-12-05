@@ -54,7 +54,7 @@ class ShizukuLauncherService(
     ): Int {
         require(outputSurface.isValid) { "Surface 尚未就緒" }
         require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
-        val displayManager = shellContext.getSystemService(DisplayManager::class.java)
+        val displayManager = createShellDisplayManager()
         val virtualDisplay = displayManager.createVirtualDisplay(
             "slauncher-$packageName",
             width,
@@ -135,6 +135,28 @@ class ShizukuLauncherService(
 
         return findTaskId(component.packageName)
             ?: error("已啟動 ${component.packageName}，但無法取得 task id")
+    }
+
+    private fun createShellDisplayManager(): DisplayManager {
+        allowHiddenApi()
+        val constructor = DisplayManager::class.java
+            .getDeclaredConstructor(Context::class.java)
+            .apply { isAccessible = true }
+        return constructor.newInstance(shellContext) as DisplayManager
+    }
+
+    private fun allowHiddenApi() {
+        runCatching {
+            val runtimeClass = Class.forName("dalvik.system.VMRuntime")
+            val runtime = runtimeClass.getDeclaredMethod("getRuntime").invoke(null)
+            runtimeClass.getDeclaredMethod(
+                "setHiddenApiExemptions",
+                Array<String>::class.java,
+            ).invoke(
+                runtime,
+                arrayOf("Landroid/hardware/display/DisplayManager;"),
+            )
+        }
     }
 
     private fun launchPackageOnDisplay(packageName: String, displayId: Int) {

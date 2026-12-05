@@ -6,6 +6,8 @@ Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右�
 
 安裝並啟動 [Shizuku](https://shizuku.rikka.app/download/) 後，按 Launcher 上方的「連接 Shizuku」並允許權限。左右框各會建立一個 Virtual Display；選完 App 後，App 直接顯示在對應的框內，不需要再按外部雙視窗按鈕。
 
+首次允許 Shizuku 權限後，SLauncher 會在開啟、回到前景或偵測到 Shizuku service 啟動時自動連線。
+
 SLauncher 將 Virtual Display Surface 綁到每個框，使用 `cmd activity start-activity --display` 把 App 開到該顯示，並透過 `cmd input -d` 將框內 tap/swipe 傳回對應 Display。未連接 Shizuku 時仍可選擇原生 1:1 分屏。
 
 這是 Virtual Display + Surface mirroring，不是真正把第三方 Activity 嵌入 Compose View。後者需要 `android.app.ActivityView`、`MANAGE_ACTIVITY_TASKS`/OEM system 簽章；Shizuku shell UID 不能把這些權限轉交給一般 Activity。

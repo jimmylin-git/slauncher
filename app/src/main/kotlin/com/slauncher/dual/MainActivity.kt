@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
     private var privilegedService: IShizukuLauncherService? = null
     private var shizukuReady by mutableStateOf(false)
+    private var shizukuPermissionRequested = false
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -89,12 +90,25 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private val binderReceivedListener =
+        Shizuku.OnBinderReceivedListener {
+            autoConnectShizuku()
+        }
+
+    private val binderDeadListener =
+        Shizuku.OnBinderDeadListener {
+            privilegedService = null
+            shizukuReady = false
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         repository = LauncherRepository(applicationContext)
         Shizuku.addRequestPermissionResultListener(permissionListener)
+        Shizuku.addBinderReceivedListener(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
 
         setContent {
             SLauncherTheme {
@@ -110,8 +124,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        autoConnectShizuku()
+    }
+
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        Shizuku.removeBinderReceivedListener(binderReceivedListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
         if (privilegedService != null) {
             Shizuku.unbindUserService(serviceArgs(), serviceConnection, true)
         }
@@ -216,11 +237,22 @@ class MainActivity : ComponentActivity() {
         }
 
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            shizukuPermissionRequested = true
             Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
             return
         }
 
         bindShizukuService()
+    }
+
+    private fun autoConnectShizuku() {
+        if (!Shizuku.pingBinder() || privilegedService != null) return
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+            bindShizukuService()
+        } else if (!shizukuPermissionRequested) {
+            shizukuPermissionRequested = true
+            Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
+        }
     }
 
     private fun bindShizukuService() {
@@ -286,6 +318,8 @@ private fun LauncherScreen(
         selectingSide = null
     }
 
+    val compactHeader = shizukuReady && (leftApp != null || rightApp != null)
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF090D17),
@@ -293,26 +327,31 @@ private fun LauncherScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 36.dp, vertical = 22.dp),
+                .padding(
+                    horizontal = if (compactHeader) 20.dp else 36.dp,
+                    vertical = if (compactHeader) 6.dp else 22.dp,
+                ),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
                     Text(
                         text = "SLAUNCHER",
                         color = Color.White,
-                        fontSize = 28.sp,
+                        fontSize = if (compactHeader) 16.sp else 28.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 4.sp,
+                        letterSpacing = if (compactHeader) 2.sp else 4.sp,
                     )
-                    Text(
-                        text =                         "1920 × 720・3:2 雙 App 工作區",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 15.sp,
-                    )
+                    if (!compactHeader) {
+                        Text(
+                            text = "1920 × 720・3:2 雙 App 工作區",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 15.sp,
+                        )
+                    }
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -324,15 +363,15 @@ private fun LauncherScreen(
                             containerColor = if (shizukuReady) Color(0xFF2563EB)
                             else Color(0xFF334155),
                         ),
-                        modifier = Modifier.height(52.dp),
+                        modifier = Modifier.height(if (compactHeader) 36.dp else 52.dp),
                     ) {
                         Text(
                             if (shizukuReady) "Shizuku 已連線" else "連接 Shizuku",
-                            fontSize = 14.sp,
+                            fontSize = if (compactHeader) 11.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    if (shizukuReady) {
+                    if (shizukuReady && !compactHeader) {
                         Text(
                             text = "選擇 App 後直接顯示在框內",
                             color = Color(0xFF86EFAC),
@@ -364,13 +403,15 @@ private fun LauncherScreen(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (compactHeader) 6.dp else 20.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (compactHeader) 10.dp else 22.dp,
+                ),
             ) {
                 AppPane(
                     title = "LEFT",
