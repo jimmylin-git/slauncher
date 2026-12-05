@@ -1,6 +1,7 @@
 package com.slauncher.dual
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -14,6 +15,7 @@ class ShizukuLauncherService(
     private val context: Context,
 ) : IShizukuLauncherService.Stub() {
     private val mirroredDisplays = mutableMapOf<Int, VirtualDisplay>()
+    private val shellContext = ShellContext(context)
 
     override fun launchPair(
         leftPackage: String,
@@ -52,7 +54,7 @@ class ShizukuLauncherService(
     ): Int {
         require(outputSurface.isValid) { "Surface 尚未就緒" }
         require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
-        val displayManager = context.getSystemService(DisplayManager::class.java)
+        val displayManager = shellContext.getSystemService(DisplayManager::class.java)
         val virtualDisplay = displayManager.createVirtualDisplay(
             "slauncher-$packageName",
             width,
@@ -248,5 +250,15 @@ class ShizukuLauncherService(
         private const val WINDOWING_MODE_FREEFORM = 5
         private const val WINDOWING_MODE_FULLSCREEN = 1
         private const val COMMAND_TIMEOUT_SECONDS = 15L
+    }
+
+    private class ShellContext(base: Context) : ContextWrapper(base) {
+        override fun getPackageName(): String = SHELL_PACKAGE
+
+        override fun getOpPackageName(): String = SHELL_PACKAGE
+
+        companion object {
+            private const val SHELL_PACKAGE = "com.android.shell"
+        }
     }
 }
