@@ -688,17 +688,6 @@ private fun AppSidebar(
             onActivate = { onActivateShortcut(2, it) },
         )
         Spacer(Modifier.height(14.dp))
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1E293B))
-                .clickable(onClick = onOpenDrawer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("▦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
         SidebarVolumeControl(
             modifier = Modifier
                 .weight(1f)
@@ -720,6 +709,17 @@ private fun AppSidebar(
             onClear = { onClearShortcut(4) },
             onActivate = { onActivateShortcut(4, it) },
         )
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF1E293B))
+                .clickable(onClick = onOpenDrawer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("▦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
