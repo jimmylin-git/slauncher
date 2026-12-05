@@ -1,10 +1,11 @@
 package com.slauncher.dual
 
-import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Process
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 
 class ShizukuLauncherService(
     private val context: Context,
@@ -27,49 +28,112 @@ class ShizukuLauncherService(
         val splitX = displayWidth * 3 / 5
 
         return runCatching {
-            launchFreeform(
-                intent = leftIntent,
-                bounds = Rect(0, 0, splitX, displayHeight),
-            )
-            launchFreeform(
-                intent = rightIntent,
-                bounds = Rect(splitX, 0, displayWidth, displayHeight),
-            )
-            "Shizuku 3:2 視窗啟動完成"
+            val leftTask = launchInFreeform(leftIntent)
+            val rightTask = launchInFreeform(rightIntent)
+            resizeTask(leftTask, Rect(0, 0, splitX, displayHeight))
+            resizeTask(rightTask, Rect(splitX, 0, displayWidth, displayHeight))
+            "Shizuku 已建立 3:2 視窗（task $leftTask / $rightTask）"
         }.getOrElse { error ->
             "Shizuku 啟動失敗：${error.message.orEmpty()}"
         }
     }
 
-    private fun launchFreeform(intent: Intent, bounds: Rect) {
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-        val options = ActivityOptions.makeBasic().setLaunchBounds(bounds)
-        allowHiddenApi()
-        val setWindowingMode = ActivityOptions::class.java
-            .getMethod(
-                "setLaunchWindowingMode",
-                Integer.TYPE,
-            )
-        setWindowingMode.invoke(options, WINDOWING_MODE_FREEFORM)
-        context.startActivity(intent, options.toBundle())
+    private fun launchInFreeform(intent: Intent): Int {
+        val component = intent.component
+            ?: intent.resolveActivity(context.packageManager)
+            ?: error("無法解析 App Activity")
+        val result = runCommand(
+            CMD,
+            "activity",
+            "start-activity",
+            "-W",
+            "--user",
+            Process.myUid().div(PER_USER_RANGE).toString(),
+            "--display",
+            "0",
+            "--windowingMode",
+            WINDOWING_MODE_FREEFORM.toString(),
+            "-a",
+            Intent.ACTION_MAIN,
+            "-c",
+            Intent.CATEGORY_LAUNCHER,
+            "-n",
+            component.flattenToString(),
+            "-f",
+            "0x" + (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                .toString(16),
+        )
+        check(result.exitCode == 0) {
+            result.output.ifBlank { "系統拒絕 freeform 啟動" }
+        }
+
+        return findTaskId(component.packageName)
+            ?: error("已啟動 ${component.packageName}，但無法取得 task id")
     }
 
-    private fun allowHiddenApi() {
-        runCatching {
-            val runtimeClass = Class.forName("dalvik.system.VMRuntime")
-            val runtime = runtimeClass.getDeclaredMethod("getRuntime").invoke(null)
-            runtimeClass.getDeclaredMethod(
-                "setHiddenApiExemptions",
-                Array<String>::class.java,
-            ).invoke(runtime, arrayOf("Landroid/app/ActivityOptions;"))
+    private fun resizeTask(taskId: Int, bounds: Rect) {
+        val result = runCommand(
+            CMD,
+            "activity",
+            "task",
+            "resize",
+            taskId.toString(),
+            bounds.left.toString(),
+            bounds.top.toString(),
+            bounds.right.toString(),
+            bounds.bottom.toString(),
+        )
+        check(result.exitCode == 0) {
+            result.output.ifBlank { "系統拒絕調整 task $taskId" }
         }
+    }
+
+    private fun findTaskId(packageName: String): Int? {
+        val result = runCommand("dumpsys", "activity", "activities")
+        if (result.exitCode != 0) return null
+        val packageIndex = result.output.lastIndexOf(packageName)
+        if (packageIndex < 0) return null
+        val precedingOutput = result.output.substring(0, packageIndex)
+        val taskPattern = Pattern.compile(
+            """Task(?: id)?[^\r\n#]*#(\d+)|taskId=(\d+)""",
+        )
+        val matcher = taskPattern.matcher(precedingOutput)
+        var taskId: Int? = null
+        while (matcher.find()) {
+            taskId = (matcher.group(1) ?: matcher.group(2)).toInt()
+        }
+        return taskId
+    }
+
+    private fun runCommand(vararg command: String): CommandResult {
+        val process = ProcessBuilder(*command)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        val finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroy()
+            error("指令逾時：${command.joinToString(" ")}")
+        }
+        return CommandResult(
+            exitCode = process.exitValue(),
+            output = output,
+        )
     }
 
     override fun destroy() {
         Process.killProcess(Process.myPid())
     }
 
+    private data class CommandResult(
+        val exitCode: Int,
+        val output: String,
+    )
+
     companion object {
+        private const val CMD = "/system/bin/cmd"
+        private const val PER_USER_RANGE = 100_000
         private const val WINDOWING_MODE_FREEFORM = 5
+        private const val COMMAND_TIMEOUT_SECONDS = 15L
     }
 }
