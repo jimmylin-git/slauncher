@@ -359,6 +359,7 @@ private fun LauncherScreen(
     shizukuService: IShizukuLauncherService?,
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
+    val uiContext = androidx.compose.ui.platform.LocalContext.current
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -376,6 +377,10 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
+        if (leftApp?.id == rightApp?.id && leftApp != null) {
+            rightApp = null
+            repository.clearPackage(Side.RIGHT)
+        }
         splitFraction = snapSplitFraction(repository.splitFraction())
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
@@ -411,6 +416,19 @@ private fun LauncherScreen(
                     return@AppPicker
                 }
                 val side = selectingSide ?: return@AppPicker
+                val duplicated = if (side == Side.LEFT) {
+                    rightApp?.id == selected.id
+                } else {
+                    leftApp?.id == selected.id
+                }
+                if (duplicated) {
+                    android.widget.Toast.makeText(
+                        uiContext,
+                        "左右框不能選同一個 App",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                    return@AppPicker
+                }
                 when (side) {
                     Side.LEFT -> leftApp = selected
                     Side.RIGHT -> rightApp = selected
