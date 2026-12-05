@@ -543,6 +543,9 @@ private fun LauncherScreen(
                     }
                 },
                 onOpenDrawer = { drawerOpen = true },
+                onOpenLeftFullscreen = {
+                    leftApp?.let(onOpenFullscreen)
+                },
             )
             Column(
                 modifier = Modifier
@@ -651,6 +654,7 @@ private fun AppSidebar(
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
+    onOpenLeftFullscreen: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -715,7 +719,10 @@ private fun AppSidebar(
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1E293B))
-                .clickable(onClick = onOpenDrawer),
+                .combinedClickable(
+                    onClick = onOpenDrawer,
+                    onLongClick = onOpenLeftFullscreen,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Box(
