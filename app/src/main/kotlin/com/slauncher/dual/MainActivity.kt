@@ -291,21 +291,14 @@ private fun LauncherScreen(
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
-    var activeSide by remember { mutableStateOf(Side.LEFT) }
+    var ratioSwapped by remember { mutableStateOf(false) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
-    var pickingFromBar by remember { mutableStateOf(false) }
-    var pinnedPackageNames by remember { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
         leftApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        pinnedPackageNames = buildSet {
-            addAll(repository.pinnedPackages())
-            leftApp?.let { add(it.packageName) }
-            rightApp?.let { add(it.packageName) }
-        }
-        pinnedPackageNames.forEach(repository::addPinnedPackage)
+        ratioSwapped = repository.ratioSwapped()
     }
 
     if (selectingSide != null) {
@@ -320,12 +313,7 @@ private fun LauncherScreen(
                     Side.RIGHT -> rightApp = selected
                 }
                 repository.savePackage(side, selected.packageName)
-                if (pickingFromBar) {
-                    repository.addPinnedPackage(selected.packageName)
-                    pinnedPackageNames = pinnedPackageNames + selected.packageName
-                }
                 selectingSide = null
-                pickingFromBar = false
             },
         )
     }
@@ -342,24 +330,22 @@ private fun LauncherScreen(
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
             AppSidebar(
-                apps = apps,
-                pinnedPackageNames = pinnedPackageNames,
-                activeSide = activeSide,
-                onSideChange = { activeSide = it },
-                onAddApp = {
-                    pickingFromBar = true
-                    selectingSide = activeSide
+                leftApp = leftApp,
+                rightApp = rightApp,
+                ratioSwapped = ratioSwapped,
+                onSwapRatio = {
+                    ratioSwapped = !ratioSwapped
+                    repository.saveRatioSwapped(ratioSwapped)
                 },
-                onLaunchApp = { selected ->
-                    when (activeSide) {
-                        Side.LEFT -> leftApp = selected
-                        Side.RIGHT -> rightApp = selected
+                onChooseApp = { side ->
+                    selectingSide = side
+                },
+                onClearApp = { side ->
+                    when (side) {
+                        Side.LEFT -> leftApp = null
+                        Side.RIGHT -> rightApp = null
                     }
-                    repository.savePackage(activeSide, selected.packageName)
-                },
-                onRemoveApp = { selected ->
-                    repository.removePinnedPackage(selected.packageName)
-                    pinnedPackageNames = pinnedPackageNames - selected.packageName
+                    repository.clearPackage(side)
                 },
             )
             Column(
@@ -455,10 +441,8 @@ private fun LauncherScreen(
                     title = "LEFT",
                     accent = Color(0xFF38BDF8),
                     app = leftApp,
-                    modifier = Modifier.weight(3f),
+                    modifier = Modifier.weight(if (ratioSwapped) 2f else 3f),
                     onClick = {
-                        pickingFromBar = false
-                        activeSide = Side.LEFT
                         selectingSide = Side.LEFT
                     },
                     shizukuService = shizukuService,
@@ -467,10 +451,8 @@ private fun LauncherScreen(
                     title = "RIGHT",
                     accent = Color(0xFFF97316),
                     app = rightApp,
-                    modifier = Modifier.weight(2f),
+                    modifier = Modifier.weight(if (ratioSwapped) 3f else 2f),
                     onClick = {
-                        pickingFromBar = false
-                        activeSide = Side.RIGHT
                         selectingSide = Side.RIGHT
                     },
                     shizukuService = shizukuService,
@@ -484,15 +466,13 @@ private fun LauncherScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppSidebar(
-    apps: List<InstalledApp>,
-    pinnedPackageNames: Set<String>,
-    activeSide: Side,
-    onSideChange: (Side) -> Unit,
-    onAddApp: () -> Unit,
-    onLaunchApp: (InstalledApp) -> Unit,
-    onRemoveApp: (InstalledApp) -> Unit,
+    leftApp: InstalledApp?,
+    rightApp: InstalledApp?,
+    ratioSwapped: Boolean,
+    onSwapRatio: () -> Unit,
+    onChooseApp: (Side) -> Unit,
+    onClearApp: (Side) -> Unit,
 ) {
-    val pinnedApps = apps.filter { it.packageName in pinnedPackageNames }
     Column(
         modifier = Modifier
             .fillMaxHeight()
@@ -501,79 +481,78 @@ private fun AppSidebar(
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SidebarSideButton(
-            text = "L",
-            selected = activeSide == Side.LEFT,
-            accent = Color(0xFF38BDF8),
-            onClick = { onSideChange(Side.LEFT) },
-        )
-        Spacer(Modifier.height(6.dp))
-        SidebarSideButton(
-            text = "R",
-            selected = activeSide == Side.RIGHT,
-            accent = Color(0xFFF97316),
-            onClick = { onSideChange(Side.RIGHT) },
-        )
-        Spacer(Modifier.height(10.dp))
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            items(pinnedApps, key = { it.packageName }) { app ->
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .combinedClickable(
-                            onClick = { onLaunchApp(app) },
-                            onLongClick = { onRemoveApp(app) },
-                        )
-                        .background(Color(0xFF172033)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppIcon(app = app, size = 38)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .width(56.dp)
+                .height(54.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF2563EB))
-                .clickable(onClick = onAddApp),
+                .clickable(onClick = onSwapRatio),
             contentAlignment = Alignment.Center,
         ) {
-            Text("+", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (ratioSwapped) "2:3" else "3:2",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Text("↔", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
         }
+        Spacer(Modifier.height(18.dp))
+        SidebarAppSlot(
+            label = "LEFT",
+            app = leftApp,
+            accent = Color(0xFF38BDF8),
+            onChoose = { onChooseApp(Side.LEFT) },
+            onClear = { onClearApp(Side.LEFT) },
+        )
+        Spacer(Modifier.height(14.dp))
+        SidebarAppSlot(
+            label = "RIGHT",
+            app = rightApp,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseApp(Side.RIGHT) },
+            onClear = { onClearApp(Side.RIGHT) },
+        )
     }
 }
 
 @Composable
-private fun SidebarSideButton(
-    text: String,
-    selected: Boolean,
+@OptIn(ExperimentalFoundationApi::class)
+private fun SidebarAppSlot(
+    label: String,
+    app: InstalledApp?,
     accent: Color,
-    onClick: () -> Unit,
+    onChoose: () -> Unit,
+    onClear: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .width(56.dp)
-            .height(34.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent else Color(0xFF1E293B))
-            .clickable(onClick = onClick),
+            .size(58.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
+            .then(
+                if (app == null) {
+                    Modifier.clickable(onClick = onChoose)
+                } else {
+                    Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = onClear,
+                    )
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            color = if (selected) Color(0xFF07111F) else Color(0xFF94A3B8),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Black,
-        )
+        if (app == null) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("+", color = accent, fontSize = 28.sp, fontWeight = FontWeight.Light)
+                Text(label, color = accent, fontSize = 7.sp, fontWeight = FontWeight.Black)
+            }
+        } else {
+            AppIcon(app = app, size = 42)
+        }
     }
 }
 

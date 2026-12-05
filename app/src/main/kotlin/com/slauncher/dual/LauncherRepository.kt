@@ -25,19 +25,15 @@ class LauncherRepository(private val context: Context) {
         preferences.edit().putString(side.preferenceKey, packageName).apply()
     }
 
-    fun pinnedPackages(): Set<String> =
-        preferences.getStringSet(PINNED_PACKAGES, emptySet()).orEmpty()
-
-    fun addPinnedPackage(packageName: String) {
-        savePinnedPackages(pinnedPackages() + packageName)
+    fun clearPackage(side: Side) {
+        preferences.edit().remove(side.preferenceKey).apply()
     }
 
-    fun removePinnedPackage(packageName: String) {
-        savePinnedPackages(pinnedPackages() - packageName)
-    }
+    fun ratioSwapped(): Boolean =
+        preferences.getBoolean(RATIO_SWAPPED, false)
 
-    private fun savePinnedPackages(packages: Set<String>) {
-        preferences.edit().putStringSet(PINNED_PACKAGES, packages).apply()
+    fun saveRatioSwapped(swapped: Boolean) {
+        preferences.edit().putBoolean(RATIO_SWAPPED, swapped).apply()
     }
 
     fun getLaunchIntent(packageName: String): Intent? =
@@ -47,7 +43,7 @@ class LauncherRepository(private val context: Context) {
 
     companion object {
         private const val PREFERENCES = "launcher_selection"
-        private const val PINNED_PACKAGES = "pinned_packages"
+        private const val RATIO_SWAPPED = "ratio_swapped"
     }
 }
 
