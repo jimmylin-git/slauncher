@@ -1,13 +1,13 @@
 package com.slauncher.dual
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.app.ActivityOptions
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.ServiceConnection
+import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Rect
 import android.os.Bundle
 import android.os.IBinder
 import android.widget.Toast
@@ -46,9 +46,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +73,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
+import androidx.core.content.ContextCompat
 import rikka.shizuku.Shizuku
 
 private val SPLIT_STEPS = listOf(0.2f, 0.4f, 0.5f, 0.6f, 0.8f)
@@ -86,10 +90,12 @@ class MainActivity : ComponentActivity() {
     private var shizukuPermissionRequested = false
     private var shizukuLaunchAttempted = false
     private var homeSettingsOpened = false
+    private var bindingShizuku = false
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             privilegedService = IShizukuLauncherService.Stub.asInterface(service)
+            bindingShizuku = false
             shizukuReady = privilegedService != null
             requestHomeRoleIfNeeded()
             showMessage("Shizuku 連線完成，工作區已就緒")
@@ -97,6 +103,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             privilegedService = null
+            bindingShizuku = false
             shizukuReady = false
         }
     }
@@ -120,6 +127,7 @@ class MainActivity : ComponentActivity() {
     private val binderDeadListener =
         Shizuku.OnBinderDeadListener {
             privilegedService = null
+            bindingShizuku = false
             shizukuReady = false
         }
 
@@ -159,100 +167,13 @@ class MainActivity : ComponentActivity() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
-        if (privilegedService != null) {
-            Shizuku.unbindUserService(serviceArgs(), serviceConnection, true)
+        runCatching {
+            if (privilegedService != null || bindingShizuku) {
+                Shizuku.unbindUserService(serviceArgs(), serviceConnection, true)
+            }
         }
         super.onDestroy()
     }
-
-    private fun launchSplitScreen(leftApp: InstalledApp, rightApp: InstalledApp) {
-        privilegedService?.let { service ->
-            val bounds = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                windowManager.currentWindowMetrics.bounds
-            } else {
-                @Suppress("DEPRECATION")
-                android.util.DisplayMetrics().also { windowManager.defaultDisplay.getMetrics(it) }
-                    .let { Rect(0, 0, it.widthPixels, it.heightPixels) }
-            }
-            val result = runCatching {
-                service.launchPair(
-                    leftApp.packageName,
-                    rightApp.packageName,
-                    bounds.width(),
-                    bounds.height(),
-                )
-            }.getOrElse { "Shizuku 服務呼叫失敗：${it.message.orEmpty()}" }
-            showMessage(result)
-            return
-        }
-
-        val leftIntent = repository.getLaunchIntent(leftApp)
-        val rightIntent = repository.getLaunchIntent(rightApp)
-        if (leftIntent == null || rightIntent == null) {
-            showMessage("無法開啟已移除或停用的 App，請重新選擇")
-            return
-        }
-
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)) {
-            launchNativeSplitScreen(leftIntent, rightIntent)
-            return
-        }
-
-        val displayBounds = if (android.os.Build.VERSION.SDK_INT >= 30) {
-            windowManager.currentWindowMetrics.bounds
-        } else {
-            @Suppress("DEPRECATION")
-            android.util.DisplayMetrics().also { windowManager.defaultDisplay.getMetrics(it) }.let {
-                Rect(0, 0, it.widthPixels, it.heightPixels)
-            }
-        }
-        val splitX = displayBounds.left + displayBounds.width() * 3 / 5
-        val leftBounds = Rect(
-            displayBounds.left,
-            displayBounds.top,
-            splitX,
-            displayBounds.bottom,
-        )
-        val rightBounds = Rect(
-            splitX,
-            displayBounds.top,
-            displayBounds.right,
-            displayBounds.bottom,
-        )
-
-        try {
-            startActivity(
-                leftIntent,
-                freeformOptions(leftBounds),
-            )
-            startActivity(
-                rightIntent,
-                freeformOptions(rightBounds),
-            )
-        } catch (error: ActivityNotFoundException) {
-            showMessage("找不到 App 啟動入口：${error.message.orEmpty()}")
-        } catch (error: SecurityException) {
-            showMessage("系統不允許啟動所選 App：${error.message.orEmpty()}")
-        }
-    }
-
-    private fun launchNativeSplitScreen(leftIntent: Intent, rightIntent: Intent) {
-        rightIntent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
-        showMessage("此車機只提供原生 1:1 分屏；普通 APK 無法改成 3:2")
-        try {
-            startActivity(leftIntent)
-            startActivity(rightIntent)
-        } catch (error: ActivityNotFoundException) {
-            showMessage("找不到 App 啟動入口：${error.message.orEmpty()}")
-        } catch (error: SecurityException) {
-            showMessage("系統不允許原生分屏啟動：${error.message.orEmpty()}")
-        }
-    }
-
-    private fun freeformOptions(bounds: Rect): Bundle =
-        ActivityOptions.makeBasic()
-            .setLaunchBounds(bounds)
-            .toBundle()
 
     private fun enableShizuku() {
         if (!Shizuku.pingBinder()) {
@@ -289,8 +210,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun bindShizukuService() {
-        if (privilegedService != null) return
-        Shizuku.bindUserService(serviceArgs(), serviceConnection)
+        if (privilegedService != null || bindingShizuku) return
+        bindingShizuku = true
+        runCatching {
+            Shizuku.bindUserService(serviceArgs(), serviceConnection)
+        }.onFailure {
+            bindingShizuku = false
+            shizukuReady = false
+            showMessage("Shizuku 服務連線失敗，請重新啟動 Shizuku")
+        }
     }
 
     private fun serviceArgs(): Shizuku.UserServiceArgs =
@@ -298,7 +226,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(3)
+            .version(4)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -306,7 +234,13 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppFullscreen(app: InstalledApp) {
         privilegedService?.let { service ->
-            showMessage(service.launchFullscreenApp(app.id))
+            val result = runCatching { service.launchFullscreenApp(app.id) }
+                .getOrElse {
+                    privilegedService = null
+                    shizukuReady = false
+                    "Shizuku 已斷線，請重新連線後再試"
+                }
+            showMessage(result)
             return
         }
         val intent = repository.getLaunchIntent(app)
@@ -332,7 +266,6 @@ class MainActivity : ComponentActivity() {
             return
         }
         homeSettingsOpened = true
-        repository.markHomeRolePrompted()
         val openedHomeSettings = runCatching {
             startActivity(
                 Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
@@ -363,8 +296,8 @@ private fun LauncherScreen(
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
-    var splitFraction by remember { mutableStateOf(0.6f) }
-    var panesWidth by remember { mutableStateOf(1) }
+    var splitFraction by remember { mutableFloatStateOf(0.6f) }
+    var panesWidth by remember { mutableIntStateOf(1) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -398,6 +331,12 @@ private fun LauncherScreen(
         }
     }
 
+    LaunchedEffect(selectingSide, selectingShortcut, drawerOpen, repository) {
+        if (selectingSide != null || selectingShortcut != null || drawerOpen) {
+            apps = repository.loadApps()
+        }
+    }
+
     if (selectingSide != null || selectingShortcut != null || drawerOpen) {
         AppPicker(
             title = if (drawerOpen) {
@@ -424,10 +363,24 @@ private fun LauncherScreen(
                 selectingShortcut?.let { shortcut ->
                     val targetSide = if (shortcut <= 2) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
+                    val peerApp = when (shortcut) {
+                        1 -> shortcutTwo
+                        2 -> shortcutOne
+                        3 -> shortcutFour
+                        else -> shortcutThree
+                    }
                     if (otherApp?.id == selected.id) {
                         android.widget.Toast.makeText(
                             uiContext,
                             "左右框不能選同一個 App",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return@AppPicker
+                    }
+                    if (peerApp?.id == selected.id) {
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            "這一側已經有相同 App",
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                         return@AppPicker
@@ -463,9 +416,44 @@ private fun LauncherScreen(
                     ).show()
                     return@AppPicker
                 }
+                val previousPaneApp = if (side == Side.LEFT) leftApp else rightApp
                 when (side) {
-                    Side.LEFT -> leftApp = selected
-                    Side.RIGHT -> rightApp = selected
+                    Side.LEFT -> {
+                        leftApp = selected
+                        val shortcutIndex = when {
+                            shortcutOne?.id == selected.id ||
+                                shortcutTwo?.id == selected.id -> 0
+                            shortcutOne == null -> 1
+                            shortcutTwo == null -> 2
+                            shortcutOne?.id == previousPaneApp?.id -> 1
+                            else -> 2
+                        }
+                        when (shortcutIndex) {
+                            1 -> shortcutOne = selected
+                            2 -> shortcutTwo = selected
+                        }
+                        if (shortcutIndex != 0) {
+                            repository.saveShortcutApp(shortcutIndex, selected.id)
+                        }
+                    }
+                    Side.RIGHT -> {
+                        rightApp = selected
+                        val shortcutIndex = when {
+                            shortcutThree?.id == selected.id ||
+                                shortcutFour?.id == selected.id -> 0
+                            shortcutThree == null -> 3
+                            shortcutFour == null -> 4
+                            shortcutThree?.id == previousPaneApp?.id -> 3
+                            else -> 4
+                        }
+                        when (shortcutIndex) {
+                            3 -> shortcutThree = selected
+                            4 -> shortcutFour = selected
+                        }
+                        if (shortcutIndex != 0) {
+                            repository.saveShortcutApp(shortcutIndex, selected.id)
+                        }
+                    }
                 }
                 repository.savePackage(side, selected.id)
                 selectingSide = null
@@ -735,6 +723,9 @@ private fun AppSidebar(
     }
 }
 
+private const val VOLUME_PREFERENCES = "launcher_volume"
+private const val PREVIOUS_MEDIA_VOLUME = "previous_media_volume"
+
 @Composable
 private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -742,10 +733,18 @@ private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
         context.getSystemService(android.media.AudioManager::class.java)
     }
     var volume by remember {
-        mutableStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+        mutableIntStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+    }
+    val volumePreferences = remember(context) {
+        context.getSharedPreferences(VOLUME_PREFERENCES, Context.MODE_PRIVATE)
     }
     var previousVolume by remember {
-        mutableStateOf(volume.coerceAtLeast(1))
+        mutableIntStateOf(
+            volumePreferences.getInt(
+                PREVIOUS_MEDIA_VOLUME,
+                volume.coerceAtLeast(1),
+            ),
+        )
     }
     val maxVolume = remember {
         audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
@@ -759,7 +758,34 @@ private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
             volume,
             0,
         )
-        if (volume > 0) previousVolume = volume
+        if (volume > 0) {
+            previousVolume = volume
+            volumePreferences.edit().putInt(PREVIOUS_MEDIA_VOLUME, previousVolume).apply()
+        }
+    }
+
+    DisposableEffect(context, audioManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: android.content.Intent?) {
+                val current = audioManager.getStreamVolume(
+                    android.media.AudioManager.STREAM_MUSIC,
+                )
+                volume = current
+                if (current > 0) {
+                    previousVolume = current
+                    volumePreferences.edit().putInt(PREVIOUS_MEDIA_VOLUME, current).apply()
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            context.unregisterReceiver(receiver)
+        }
     }
 
     Column(
@@ -986,6 +1012,7 @@ private fun AppPane(
 }
 
 @Composable
+@Suppress("ClickableViewAccessibility")
 private fun MirroredAppSurface(
     app: InstalledApp,
     service: IShizukuLauncherService,
@@ -995,38 +1022,85 @@ private fun MirroredAppSurface(
     androidx.compose.ui.viewinterop.AndroidView(
         modifier = modifier,
         factory = { context ->
-            val surfaceView = android.view.SurfaceView(context)
+            val surfaceView = object : android.view.SurfaceView(context) {
+                override fun performClick(): Boolean {
+                    super.performClick()
+                    return true
+                }
+            }.apply {
+                isClickable = true
+            }
             var displayId = -1
             var downX = 0
             var downY = 0
             var downTime = 0L
             var downEventStarted = false
+            var surfaceGeneration = 0
+            var startPending = false
             val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
             var resizeTask: java.util.concurrent.ScheduledFuture<*>? = null
+            surfaceView.tag = Runnable {
+                surfaceGeneration++
+                resizeTask?.cancel(false)
+                val releasedDisplayId = displayId
+                displayId = -1
+                if (releasedDisplayId >= 0) {
+                    runCatching { service.releaseMirroredApp(releasedDisplayId) }
+                }
+                worker.shutdownNow()
+            }
+
+            fun startMirror(
+                holder: android.view.SurfaceHolder,
+                width: Int,
+                height: Int,
+            ) {
+                if (startPending || displayId >= 0 || width <= 0 || height <= 0) return
+                startPending = true
+                val generation = surfaceGeneration
+                worker.execute {
+                    val result = runCatching {
+                        service.startMirroredApp(
+                            holder.surface,
+                            app.id,
+                            width,
+                            height,
+                            context.resources.displayMetrics.densityDpi,
+                        )
+                    }
+                    val createdDisplayId = result.getOrNull()
+                    startPending = false
+                    if (generation != surfaceGeneration) {
+                        if (createdDisplayId != null) {
+                            runCatching { service.releaseMirroredApp(createdDisplayId) }
+                        }
+                        if (holder.surface.isValid) {
+                            surfaceView.post {
+                                startMirror(
+                                    surfaceView.holder,
+                                    surfaceView.width,
+                                    surfaceView.height,
+                                )
+                            }
+                        }
+                        return@execute
+                    }
+                    surfaceView.post {
+                        if (createdDisplayId != null) {
+                            displayId = createdDisplayId
+                            message = "觸控已連接 virtual display $displayId"
+                        } else {
+                            message = "框內畫面啟動失敗：${result.exceptionOrNull()?.message.orEmpty()}"
+                        }
+                    }
+                }
+            }
 
             surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                    val width = surfaceView.width
-                    val height = surfaceView.height
-                    worker.execute {
-                        val result = runCatching {
-                            service.startMirroredApp(
-                                holder.surface,
-                                app.id,
-                                width,
-                                height,
-                                context.resources.displayMetrics.densityDpi,
-                            )
-                        }
-                        surfaceView.post {
-                            if (result.isSuccess) {
-                                displayId = result.getOrThrow()
-                                message = "觸控已連接 virtual display $displayId"
-                            } else {
-                                message = "框內畫面啟動失敗：${result.exceptionOrNull()?.message.orEmpty()}"
-                            }
-                        }
-                    }
+                    surfaceGeneration++
+                    displayId = -1
+                    startMirror(holder, surfaceView.width, surfaceView.height)
                 }
 
                 override fun surfaceChanged(
@@ -1035,7 +1109,10 @@ private fun MirroredAppSurface(
                     width: Int,
                     height: Int,
                 ) {
-                    if (displayId < 0) return
+                    if (displayId < 0) {
+                        startMirror(holder, width, height)
+                        return
+                    }
                     resizeTask?.cancel(false)
                     resizeTask = worker.schedule(
                         {
@@ -1054,14 +1131,14 @@ private fun MirroredAppSurface(
                 }
 
                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                    surfaceGeneration++
                     resizeTask?.cancel(false)
-                    if (displayId >= 0) {
+                    val releasedDisplayId = displayId
+                    displayId = -1
+                    if (releasedDisplayId >= 0) {
                         worker.execute {
-                            runCatching { service.releaseMirroredApp(displayId) }
-                            worker.shutdown()
+                            runCatching { service.releaseMirroredApp(releasedDisplayId) }
                         }
-                    } else {
-                        worker.shutdown()
                     }
                 }
             })
@@ -1100,6 +1177,7 @@ private fun MirroredAppSurface(
                                 }
                             }
                         }
+                        surfaceView.performClick()
                         downEventStarted = false
                     }
                     android.view.MotionEvent.ACTION_CANCEL -> downEventStarted = false
@@ -1109,6 +1187,9 @@ private fun MirroredAppSurface(
             surfaceView
         },
         update = { _ -> },
+        onRelease = { view ->
+            (view.tag as? Runnable)?.run()
+        },
     )
     Text(
         text = message,

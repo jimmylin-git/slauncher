@@ -5,13 +5,6 @@ import android.view.Surface;
 interface IShizukuLauncherService {
     String launchFullscreenApp(String launchTarget);
 
-    String launchPair(
-        String leftPackage,
-        String rightPackage,
-        int displayWidth,
-        int displayHeight
-    );
-
     int startMirroredApp(
         in Surface outputSurface,
         String packageName,

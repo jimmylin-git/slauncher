@@ -47,13 +47,6 @@ class LauncherRepository(private val context: Context) {
         preferences.edit().remove("$SHORTCUT_APP_PREFIX$index").apply()
     }
 
-    fun homeRolePrompted(): Boolean =
-        preferences.getBoolean(HOME_ROLE_PROMPTED, false)
-
-    fun markHomeRolePrompted() {
-        preferences.edit().putBoolean(HOME_ROLE_PROMPTED, true).apply()
-    }
-
     fun getLaunchIntent(app: InstalledApp): Intent? {
         val intent = app.activityClassName?.let { className ->
             Intent(Intent.ACTION_MAIN).setClassName(app.packageName, className)
@@ -67,7 +60,6 @@ class LauncherRepository(private val context: Context) {
         private const val PREFERENCES = "launcher_selection"
         private const val SPLIT_FRACTION = "split_fraction"
         private const val SHORTCUT_APP_PREFIX = "shortcut_app_"
-        private const val HOME_ROLE_PROMPTED = "home_role_prompted"
     }
 }
 
