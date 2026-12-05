@@ -298,6 +298,7 @@ private fun LauncherScreen(
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
     var splitFraction by remember { mutableFloatStateOf(0.6f) }
     var panesWidth by remember { mutableIntStateOf(1) }
+    var sidebarVisible by remember { mutableStateOf(true) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -472,36 +473,14 @@ private fun LauncherScreen(
         color = Color(0xFF090D17),
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
-            AppSidebar(
-                onSwapApps = {
-                    val previousLeft = leftApp
-                    val previousShortcutOne = shortcutOne
-                    val previousShortcutTwo = shortcutTwo
-                    leftApp = rightApp
-                    rightApp = previousLeft
-                    shortcutOne = shortcutThree
-                    shortcutTwo = shortcutFour
-                    shortcutThree = previousShortcutOne
-                    shortcutFour = previousShortcutTwo
-                    leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
-                        ?: repository.clearPackage(Side.LEFT)
-                    rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
-                        ?: repository.clearPackage(Side.RIGHT)
-                    shortcutOne?.let { repository.saveShortcutApp(1, it.id) }
-                        ?: repository.clearShortcutApp(1)
-                    shortcutTwo?.let { repository.saveShortcutApp(2, it.id) }
-                        ?: repository.clearShortcutApp(2)
-                    shortcutThree?.let { repository.saveShortcutApp(3, it.id) }
-                        ?: repository.clearShortcutApp(3)
-                    shortcutFour?.let { repository.saveShortcutApp(4, it.id) }
-                        ?: repository.clearShortcutApp(4)
-                },
-                shortcutOne = shortcutOne,
-                shortcutTwo = shortcutTwo,
-                shortcutThree = shortcutThree,
-                shortcutFour = shortcutFour,
-                onChooseShortcut = { selectingShortcut = it },
-                onActivateShortcut = { shortcut, selected ->
+            if (sidebarVisible) {
+                AppSidebar(
+                    shortcutOne = shortcutOne,
+                    shortcutTwo = shortcutTwo,
+                    shortcutThree = shortcutThree,
+                    shortcutFour = shortcutFour,
+                    onChooseShortcut = { selectingShortcut = it },
+                    onActivateShortcut = { shortcut, selected ->
                     if (shortcut <= 2) {
                         if (rightApp?.id == selected.id) {
                             android.widget.Toast.makeText(
@@ -523,8 +502,8 @@ private fun LauncherScreen(
                         rightApp = selected
                         repository.savePackage(Side.RIGHT, selected.id)
                     }
-                },
-                onClearShortcut = { shortcut ->
+                    },
+                    onClearShortcut = { shortcut ->
                     val removed = when (shortcut) {
                         1 -> shortcutOne.also { shortcutOne = null }
                         2 -> shortcutTwo.also { shortcutTwo = null }
@@ -541,12 +520,14 @@ private fun LauncherScreen(
                         rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                             ?: repository.clearPackage(Side.RIGHT)
                     }
-                },
-                onOpenDrawer = { drawerOpen = true },
-                onOpenLeftFullscreen = {
-                    leftApp?.let(onOpenFullscreen)
-                },
-            )
+                    },
+                    onOpenDrawer = { drawerOpen = true },
+                    onOpenLeftFullscreen = {
+                        leftApp?.let(onOpenFullscreen)
+                    },
+                    onHideSidebar = { sidebarVisible = false },
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -595,6 +576,39 @@ private fun LauncherScreen(
                                 .width(12.dp)
                                 .fillMaxHeight()
                                 .background(Color(0x33000000))
+                                .pointerInput(leftApp, rightApp) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            val previousLeft = leftApp
+                                            val previousShortcutOne = shortcutOne
+                                            val previousShortcutTwo = shortcutTwo
+                                            leftApp = rightApp
+                                            rightApp = previousLeft
+                                            shortcutOne = shortcutThree
+                                            shortcutTwo = shortcutFour
+                                            shortcutThree = previousShortcutOne
+                                            shortcutFour = previousShortcutTwo
+                                            leftApp?.let {
+                                                repository.savePackage(Side.LEFT, it.id)
+                                            } ?: repository.clearPackage(Side.LEFT)
+                                            rightApp?.let {
+                                                repository.savePackage(Side.RIGHT, it.id)
+                                            } ?: repository.clearPackage(Side.RIGHT)
+                                            shortcutOne?.let {
+                                                repository.saveShortcutApp(1, it.id)
+                                            } ?: repository.clearShortcutApp(1)
+                                            shortcutTwo?.let {
+                                                repository.saveShortcutApp(2, it.id)
+                                            } ?: repository.clearShortcutApp(2)
+                                            shortcutThree?.let {
+                                                repository.saveShortcutApp(3, it.id)
+                                            } ?: repository.clearShortcutApp(3)
+                                            shortcutFour?.let {
+                                                repository.saveShortcutApp(4, it.id)
+                                            } ?: repository.clearShortcutApp(4)
+                                        },
+                                    )
+                                }
                                 .pointerInput(panesWidth) {
                                     detectHorizontalDragGestures(
                                         onHorizontalDrag = { change, dragAmount ->
@@ -637,6 +651,24 @@ private fun LauncherScreen(
                         }
                     }
                 }
+                if (!sidebarVisible) {
+                    Box(
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .size(28.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color(0xCC1E293B))
+                            .clickable { sidebarVisible = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.White),
+                        )
+                    }
+                }
             }
         }
     }
@@ -645,7 +677,6 @@ private fun LauncherScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppSidebar(
-    onSwapApps: () -> Unit,
     shortcutOne: InstalledApp?,
     shortcutTwo: InstalledApp?,
     shortcutThree: InstalledApp?,
@@ -655,6 +686,7 @@ private fun AppSidebar(
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenLeftFullscreen: () -> Unit,
+    onHideSidebar: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -670,10 +702,10 @@ private fun AppSidebar(
                 .height(32.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Color(0xFF2563EB))
-                .clickable(onClick = onSwapApps),
+                .clickable(onClick = onHideSidebar),
             contentAlignment = Alignment.Center,
         ) {
-            Text("↔", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("‹", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
