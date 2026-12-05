@@ -3,9 +3,12 @@ package com.slauncher.dual
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.app.ActivityOptions
+import android.content.ComponentName
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.IBinder
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -55,15 +58,43 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
+import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
+    private var privilegedService: IShizukuLauncherService? = null
+    private var shizukuReady by mutableStateOf(false)
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            privilegedService = IShizukuLauncherService.Stub.asInterface(service)
+            shizukuReady = privilegedService != null
+            showMessage("Shizuku 連線完成，可嘗試 3:2 分屏")
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            privilegedService = null
+            shizukuReady = false
+        }
+    }
+
+    private val permissionListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == SHIZUKU_PERMISSION_REQUEST &&
+                grantResult == PackageManager.PERMISSION_GRANTED
+            ) {
+                bindShizukuService()
+            } else if (requestCode == SHIZUKU_PERMISSION_REQUEST) {
+                showMessage("需要允許 Shizuku 權限才能使用 privileged 分屏")
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         repository = LauncherRepository(applicationContext)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
 
         setContent {
             SLauncherTheme {
@@ -71,12 +102,42 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     onLaunch = ::launchSplitScreen,
                     onMessage = ::showMessage,
+                    shizukuReady = shizukuReady,
+                    onEnableShizuku = ::enableShizuku,
                 )
             }
         }
     }
 
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener)
+        if (privilegedService != null) {
+            Shizuku.unbindUserService(serviceArgs(), serviceConnection, true)
+        }
+        super.onDestroy()
+    }
+
     private fun launchSplitScreen(leftApp: InstalledApp, rightApp: InstalledApp) {
+        privilegedService?.let { service ->
+            val bounds = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                windowManager.currentWindowMetrics.bounds
+            } else {
+                @Suppress("DEPRECATION")
+                android.util.DisplayMetrics().also { windowManager.defaultDisplay.getMetrics(it) }
+                    .let { Rect(0, 0, it.widthPixels, it.heightPixels) }
+            }
+            val result = runCatching {
+                service.launchPair(
+                    leftApp.packageName,
+                    rightApp.packageName,
+                    bounds.width(),
+                    bounds.height(),
+                )
+            }.getOrElse { "Shizuku 服務呼叫失敗：${it.message.orEmpty()}" }
+            showMessage(result)
+            return
+        }
+
         val leftIntent = repository.getLaunchIntent(leftApp.packageName)
         val rightIntent = repository.getLaunchIntent(rightApp.packageName)
         if (leftIntent == null || rightIntent == null) {
@@ -145,8 +206,41 @@ class MainActivity : ComponentActivity() {
             .setLaunchBounds(bounds)
             .toBundle()
 
+    private fun enableShizuku() {
+        if (!Shizuku.pingBinder()) {
+            packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)?.let { intent ->
+                startActivity(intent)
+            } ?: showMessage("請先安裝並啟動 Shizuku")
+            return
+        }
+
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
+            return
+        }
+
+        bindShizukuService()
+    }
+
+    private fun bindShizukuService() {
+        if (privilegedService != null) return
+        Shizuku.bindUserService(serviceArgs(), serviceConnection)
+    }
+
+    private fun serviceArgs(): Shizuku.UserServiceArgs =
+        Shizuku.UserServiceArgs(
+            ComponentName(this, ShizukuLauncherService::class.java),
+        ).daemon(false)
+            .processNameSuffix("launcher")
+            .version(3)
+
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    companion object {
+        private const val SHIZUKU_PERMISSION_REQUEST = 1407
+        private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     }
 }
 
@@ -155,6 +249,8 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     onLaunch: (InstalledApp, InstalledApp) -> Unit,
     onMessage: (String) -> Unit,
+    shizukuReady: Boolean,
+    onEnableShizuku: () -> Unit,
 ) {
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -216,24 +312,43 @@ private fun LauncherScreen(
                         fontSize = 15.sp,
                     )
                 }
-                Button(
-                    onClick = {
-                        val left = leftApp
-                        val right = rightApp
-                        when {
-                            left == null || right == null -> onMessage("請先選擇左右兩側的 App")
-                            left.packageName == right.packageName ->
-                                onMessage("左右兩側請選擇不同的 App")
-                            else -> onLaunch(left, right)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF22C55E),
-                        contentColor = Color(0xFF052E16),
-                    ),
-                    modifier = Modifier.height(52.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("啟動雙視窗", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Button(
+                        onClick = onEnableShizuku,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (shizukuReady) Color(0xFF2563EB)
+                            else Color(0xFF334155),
+                        ),
+                        modifier = Modifier.height(52.dp),
+                    ) {
+                        Text(
+                            if (shizukuReady) "Shizuku 已連線" else "連接 Shizuku",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val left = leftApp
+                            val right = rightApp
+                            when {
+                                left == null || right == null -> onMessage("請先選擇左右兩側的 App")
+                                left.packageName == right.packageName ->
+                                    onMessage("左右兩側請選擇不同的 App")
+                                else -> onLaunch(left, right)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF22C55E),
+                            contentColor = Color(0xFF052E16),
+                        ),
+                        modifier = Modifier.height(52.dp),
+                    ) {
+                        Text("啟動雙視窗", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 

@@ -2,6 +2,12 @@
 
 Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右兩側可各自選擇已安裝 App，版面比例為 3:2，並記住上次選擇。
 
+## Shizuku 3:2 模式
+
+安裝並啟動 [Shizuku](https://shizuku.rikka.app/download/) 後，按 Launcher 上方的「連接 Shizuku」並允許權限。SLauncher 會建立 shell 權限的 UserService，嘗試使用 Android hidden `setLaunchWindowingMode(FREEFORM)`，以及 60% / 40% launch bounds 啟動兩個 App。
+
+這仍受車機 ROM 的 Window Manager 政策限制。Shizuku 只能嘗試提升啟動權限，不能替車機製造不存在的 freeform 實作；失敗時會顯示結果，且仍可使用原生 1:1 分屏。只有授權確認的 shell 調用會執行，服務不接受任意命令。
+
 ## 建置
 
 使用 Android Studio 開啟專案，或執行：
