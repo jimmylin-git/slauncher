@@ -6,7 +6,7 @@ Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右�
 
 左側 bar 底部提供垂直媒體音量控制、靜音鍵與 App Drawer。
 
-中線可自由拖曳調整左右比例，縮放會透過 `VirtualDisplay.resize()` 原地套用，不重啟框內 App。左側另有兩個全螢幕 App 快捷鍵與 App Drawer；App picker 僅顯示一般使用者 Launcher Apps。
+中線可自由拖曳調整左右比例，縮放會透過 `VirtualDisplay.resize()` 原地套用，不重啟框內 App。左側另有兩個全螢幕 App 快捷鍵與 App Drawer；App picker 會包含有 Launcher icon 的系統 App（例如 YouTube），但不顯示 Service 或 hidden Activity。
 
 ## Shizuku 3:2 模式
 

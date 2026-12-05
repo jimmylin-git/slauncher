@@ -11,10 +11,6 @@ class LauncherRepository(private val context: Context) {
         val queryIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return packageManager.queryIntentActivities(queryIntent, 0)
             .asSequence()
-            .filterNot {
-                it.activityInfo.applicationInfo.flags and
-                    android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
-            }
             .map { it.toInstalledApp(packageManager) }
             .distinctBy { it.packageName }
             .filterNot { it.packageName == context.packageName }

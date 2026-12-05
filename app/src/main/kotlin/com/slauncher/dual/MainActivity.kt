@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var shizukuReady by mutableStateOf(false)
     private var shizukuPermissionRequested = false
     private var shizukuLaunchAttempted = false
+    private var homeSettingsOpened = false
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -322,22 +323,21 @@ class MainActivity : ComponentActivity() {
 
     private fun requestHomeRoleIfNeeded() {
         val roleManager = getSystemService(RoleManager::class.java) ?: return
-        if (!roleManager.isRoleAvailable(RoleManager.ROLE_HOME) ||
-            roleManager.isRoleHeld(RoleManager.ROLE_HOME) ||
-            repository.homeRolePrompted()
-        ) {
+        if (roleManager.isRoleHeld(RoleManager.ROLE_HOME) || homeSettingsOpened) {
             return
         }
+        homeSettingsOpened = true
         repository.markHomeRolePrompted()
-        runCatching {
-            startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        }.onFailure {
-            runCatching {
-                startActivity(
+        val openedHomeSettings = runCatching {
+            startActivity(
                 Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
+            )
+        }.isSuccess
+        if (openedHomeSettings) return
+        if (!roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) return
+        runCatching {
+            startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
         }
     }
 
@@ -582,43 +582,39 @@ private fun AppSidebar(
         ) {
             Text("↔", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
-            label = "LEFT",
             app = leftApp,
             accent = Color(0xFF38BDF8),
             onChoose = { onChooseApp(Side.LEFT) },
             onClear = { onClearApp(Side.LEFT) },
             onOpenFullscreen = onOpenFullscreen,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         SidebarAppSlot(
-            label = "RIGHT",
             app = rightApp,
             accent = Color(0xFFF97316),
             onChoose = { onChooseApp(Side.RIGHT) },
             onClear = { onClearApp(Side.RIGHT) },
             onOpenFullscreen = onOpenFullscreen,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         SidebarAppSlot(
-            label = "1",
             app = shortcutOne,
             accent = Color(0xFFA78BFA),
             onChoose = { onChooseShortcut(1) },
             onClear = { onClearShortcut(1) },
             onOpenFullscreen = onOpenFullscreen,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         SidebarAppSlot(
-            label = "2",
             app = shortcutTwo,
             accent = Color(0xFF34D399),
             onChoose = { onChooseShortcut(2) },
             onClear = { onClearShortcut(2) },
             onOpenFullscreen = onOpenFullscreen,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
         SidebarVolumeControl(
             modifier = Modifier
                 .weight(1f)
@@ -723,7 +719,6 @@ private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun SidebarAppSlot(
-    label: String,
     app: InstalledApp?,
     accent: Color,
     onChoose: () -> Unit,
@@ -748,10 +743,7 @@ private fun SidebarAppSlot(
         contentAlignment = Alignment.Center,
     ) {
         if (app == null) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("+", color = accent, fontSize = 21.sp, fontWeight = FontWeight.Light)
-                Text(label, color = accent, fontSize = 5.sp, fontWeight = FontWeight.Black)
-            }
+            Text("+", color = accent, fontSize = 21.sp, fontWeight = FontWeight.Light)
         } else {
             AppIcon(app = app, size = 28)
         }
