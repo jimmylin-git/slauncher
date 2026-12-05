@@ -323,6 +323,7 @@ private fun LauncherScreen(
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
     var ratioSwapped by remember { mutableStateOf(false) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
+    var drawerOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
@@ -331,12 +332,26 @@ private fun LauncherScreen(
         ratioSwapped = repository.ratioSwapped()
     }
 
-    if (selectingSide != null && shizukuReady) {
+    if ((selectingSide != null || drawerOpen) && shizukuReady) {
         AppPicker(
-            title = if (selectingSide == Side.LEFT) "選擇左側 App" else "選擇右側 App",
+            title = if (drawerOpen) {
+                "App Drawer"
+            } else if (selectingSide == Side.LEFT) {
+                "選擇左側 App"
+            } else {
+                "選擇右側 App"
+            },
             apps = apps,
-            onDismiss = { selectingSide = null },
+            onDismiss = {
+                selectingSide = null
+                drawerOpen = false
+            },
             onSelect = { selected ->
+                if (drawerOpen) {
+                    drawerOpen = false
+                    onOpenFullscreen(selected)
+                    return@AppPicker
+                }
                 val side = selectingSide ?: return@AppPicker
                 when (side) {
                     Side.LEFT -> leftApp = selected
@@ -348,8 +363,9 @@ private fun LauncherScreen(
         )
     }
 
-    BackHandler(enabled = selectingSide != null) {
+    BackHandler(enabled = selectingSide != null || drawerOpen) {
         selectingSide = null
+        drawerOpen = false
     }
 
     Surface(
@@ -406,6 +422,7 @@ private fun LauncherScreen(
                     repository.clearPackage(side)
                 },
                 onOpenFullscreen = onOpenFullscreen,
+                onOpenDrawer = { drawerOpen = true },
             )
             Column(
                 modifier = Modifier
@@ -455,6 +472,7 @@ private fun AppSidebar(
     onChooseApp: (Side) -> Unit,
     onClearApp: (Side) -> Unit,
     onOpenFullscreen: (InstalledApp) -> Unit,
+    onOpenDrawer: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -504,6 +522,17 @@ private fun AppSidebar(
             onClear = { onClearApp(Side.RIGHT) },
             onOpenFullscreen = onOpenFullscreen,
         )
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF1E293B))
+                .clickable(onClick = onOpenDrawer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("▦", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
