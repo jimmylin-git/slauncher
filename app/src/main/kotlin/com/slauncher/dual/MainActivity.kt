@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private var privilegedService: IShizukuLauncherService? = null
     private var shizukuReady by mutableStateOf(false)
     private var shizukuPermissionRequested = false
+    private var shizukuLaunchAttempted = false
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -119,10 +120,7 @@ class MainActivity : ComponentActivity() {
             SLauncherTheme {
                 LauncherScreen(
                     repository = repository,
-                    onLaunch = ::launchSplitScreen,
-                    onMessage = ::showMessage,
                     shizukuReady = shizukuReady,
-                    onEnableShizuku = ::enableShizuku,
                     shizukuService = if (shizukuReady) privilegedService else null,
                 )
             }
@@ -256,7 +254,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun autoConnectShizuku() {
-        if (!Shizuku.pingBinder() || privilegedService != null) return
+        if (!Shizuku.pingBinder()) {
+            if (!shizukuLaunchAttempted) {
+                shizukuLaunchAttempted = true
+                enableShizuku()
+            }
+            return
+        }
+        if (privilegedService != null) return
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
             bindShizukuService()
         } else if (!shizukuPermissionRequested) {
@@ -298,10 +303,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LauncherScreen(
     repository: LauncherRepository,
-    onLaunch: (InstalledApp, InstalledApp) -> Unit,
-    onMessage: (String) -> Unit,
     shizukuReady: Boolean,
-    onEnableShizuku: () -> Unit,
     shizukuService: IShizukuLauncherService?,
 ) {
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
@@ -317,7 +319,7 @@ private fun LauncherScreen(
         ratioSwapped = repository.ratioSwapped()
     }
 
-    if (selectingSide != null) {
+    if (selectingSide != null && shizukuReady) {
         AppPicker(
             title = if (selectingSide == Side.LEFT) "選擇左側 App" else "選擇右側 App",
             apps = apps,
@@ -338,13 +340,32 @@ private fun LauncherScreen(
         selectingSide = null
     }
 
-    val compactHeader = leftApp != null || rightApp != null
-
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF090D17),
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
+        if (!shizukuReady) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "等待 Shizuku 連線",
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "此 Launcher 必須由 Shizuku 啟動。",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+        } else {
             AppSidebar(
                 leftApp = leftApp,
                 rightApp = rightApp,
@@ -368,113 +389,33 @@ private fun LauncherScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(
-                        horizontal = if (compactHeader) 12.dp else 24.dp,
-                        vertical = if (compactHeader) 6.dp else 22.dp,
-                    ),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
-            if (!compactHeader) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column {
-                        Text(
-                            text = "SLAUNCHER",
-                            color = Color.White,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 4.sp,
-                        )
-                        Text(
-                            text = "1920 × 720・3:2 雙 App 工作區",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 15.sp,
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = onEnableShizuku,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (shizukuReady) Color(0xFF2563EB)
-                                else Color(0xFF334155),
-                            ),
-                            modifier = Modifier.height(52.dp),
-                        ) {
-                            Text(
-                                if (shizukuReady) "Shizuku 已連線" else "連接 Shizuku",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        if (shizukuReady) {
-                            Text(
-                                text = "選擇 App 後直接顯示在框內",
-                                color = Color(0xFF86EFAC),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else {
-                            Button(
-                                onClick = {
-                                    val left = leftApp
-                                    val right = rightApp
-                                    when {
-                                        left == null || right == null ->
-                                            onMessage("請先選擇左右兩側的 App")
-                                        left.packageName == right.packageName ->
-                                            onMessage("左右兩側請選擇不同的 App")
-                                        else -> onLaunch(left, right)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF22C55E),
-                                    contentColor = Color(0xFF052E16),
-                                ),
-                                modifier = Modifier.height(52.dp),
-                            ) {
-                                Text("原生分屏", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    AppPane(
+                        title = "LEFT",
+                        accent = Color(0xFF38BDF8),
+                        app = leftApp,
+                        modifier = Modifier.weight(if (ratioSwapped) 2f else 3f),
+                        onClick = { selectingSide = Side.LEFT },
+                        shizukuService = shizukuService,
+                        refreshKey = ratioSwapped,
+                    )
+                    AppPane(
+                        title = "RIGHT",
+                        accent = Color(0xFFF97316),
+                        app = rightApp,
+                        modifier = Modifier.weight(if (ratioSwapped) 3f else 2f),
+                        onClick = { selectingSide = Side.RIGHT },
+                        shizukuService = shizukuService,
+                        refreshKey = ratioSwapped,
+                    )
                 }
-                Spacer(Modifier.height(20.dp))
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(
-                    if (compactHeader) 10.dp else 22.dp,
-                ),
-            ) {
-                AppPane(
-                    title = "LEFT",
-                    accent = Color(0xFF38BDF8),
-                    app = leftApp,
-                    modifier = Modifier.weight(if (ratioSwapped) 2f else 3f),
-                    onClick = {
-                        selectingSide = Side.LEFT
-                    },
-                    shizukuService = shizukuService,
-                    refreshKey = ratioSwapped,
-                )
-                AppPane(
-                    title = "RIGHT",
-                    accent = Color(0xFFF97316),
-                    app = rightApp,
-                    modifier = Modifier.weight(if (ratioSwapped) 3f else 2f),
-                    onClick = {
-                        selectingSide = Side.RIGHT
-                    },
-                    shizukuService = shizukuService,
-                    refreshKey = ratioSwapped,
-                )
             }
         }
         }
