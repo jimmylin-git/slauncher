@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     shizukuReady = shizukuReady,
                     shizukuService = if (shizukuReady) privilegedService else null,
+                    onOpenFullscreen = ::openAppFullscreen,
                 )
             }
         }
@@ -286,6 +287,16 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    private fun openAppFullscreen(app: InstalledApp) {
+        val intent = repository.getLaunchIntent(app.packageName)
+        if (intent == null) {
+            showMessage("找不到 ${app.label} 啟動入口")
+            return
+        }
+        runCatching { startActivity(intent) }
+            .onFailure { showMessage("無法全螢幕開啟 ${app.label}") }
+    }
+
     private fun hideSystemBars() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -305,6 +316,7 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
     shizukuService: IShizukuLauncherService?,
+    onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -374,6 +386,15 @@ private fun LauncherScreen(
                     ratioSwapped = !ratioSwapped
                     repository.saveRatioSwapped(ratioSwapped)
                 },
+                onSwapApps = {
+                    val previousLeft = leftApp
+                    leftApp = rightApp
+                    rightApp = previousLeft
+                    leftApp?.let { repository.savePackage(Side.LEFT, it.packageName) }
+                        ?: repository.clearPackage(Side.LEFT)
+                    rightApp?.let { repository.savePackage(Side.RIGHT, it.packageName) }
+                        ?: repository.clearPackage(Side.RIGHT)
+                },
                 onChooseApp = { side ->
                     selectingSide = side
                 },
@@ -384,6 +405,7 @@ private fun LauncherScreen(
                     }
                     repository.clearPackage(side)
                 },
+                onOpenFullscreen = onOpenFullscreen,
             )
             Column(
                 modifier = Modifier
@@ -429,8 +451,10 @@ private fun AppSidebar(
     rightApp: InstalledApp?,
     ratioSwapped: Boolean,
     onSwapRatio: () -> Unit,
+    onSwapApps: () -> Unit,
     onChooseApp: (Side) -> Unit,
     onClearApp: (Side) -> Unit,
+    onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -446,7 +470,10 @@ private fun AppSidebar(
                 .height(44.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF2563EB))
-                .clickable(onClick = onSwapRatio),
+                .combinedClickable(
+                    onClick = onSwapApps,
+                    onLongClick = onSwapRatio,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -466,6 +493,7 @@ private fun AppSidebar(
             accent = Color(0xFF38BDF8),
             onChoose = { onChooseApp(Side.LEFT) },
             onClear = { onClearApp(Side.LEFT) },
+            onOpenFullscreen = onOpenFullscreen,
         )
         Spacer(Modifier.height(8.dp))
         SidebarAppSlot(
@@ -474,6 +502,7 @@ private fun AppSidebar(
             accent = Color(0xFFF97316),
             onChoose = { onChooseApp(Side.RIGHT) },
             onClear = { onClearApp(Side.RIGHT) },
+            onOpenFullscreen = onOpenFullscreen,
         )
     }
 }
@@ -486,6 +515,7 @@ private fun SidebarAppSlot(
     accent: Color,
     onChoose: () -> Unit,
     onClear: () -> Unit,
+    onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -497,7 +527,7 @@ private fun SidebarAppSlot(
                     Modifier.clickable(onClick = onChoose)
                 } else {
                     Modifier.combinedClickable(
-                        onClick = {},
+                        onClick = { onOpenFullscreen(app) },
                         onLongClick = onClear,
                     )
                 },
