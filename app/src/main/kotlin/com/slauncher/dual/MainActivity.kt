@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
                     onMessage = ::showMessage,
                     shizukuReady = shizukuReady,
                     onEnableShizuku = ::enableShizuku,
+                    shizukuService = if (shizukuReady) privilegedService else null,
                 )
             }
         }
@@ -251,6 +252,7 @@ private fun LauncherScreen(
     onMessage: (String) -> Unit,
     shizukuReady: Boolean,
     onEnableShizuku: () -> Unit,
+    shizukuService: IShizukuLauncherService?,
 ) {
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -330,24 +332,34 @@ private fun LauncherScreen(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                    Button(
-                        onClick = {
-                            val left = leftApp
-                            val right = rightApp
-                            when {
-                                left == null || right == null -> onMessage("請先選擇左右兩側的 App")
-                                left.packageName == right.packageName ->
-                                    onMessage("左右兩側請選擇不同的 App")
-                                else -> onLaunch(left, right)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF22C55E),
-                            contentColor = Color(0xFF052E16),
-                        ),
-                        modifier = Modifier.height(52.dp),
-                    ) {
-                        Text("啟動雙視窗", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    if (shizukuReady) {
+                        Text(
+                            text = "選擇 App 後直接顯示在框內",
+                            color = Color(0xFF86EFAC),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    } else {
+                        Button(
+                            onClick = {
+                                val left = leftApp
+                                val right = rightApp
+                                when {
+                                    left == null || right == null ->
+                                        onMessage("請先選擇左右兩側的 App")
+                                    left.packageName == right.packageName ->
+                                        onMessage("左右兩側請選擇不同的 App")
+                                    else -> onLaunch(left, right)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF22C55E),
+                                contentColor = Color(0xFF052E16),
+                            ),
+                            modifier = Modifier.height(52.dp),
+                        ) {
+                            Text("原生分屏", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -366,6 +378,7 @@ private fun LauncherScreen(
                     app = leftApp,
                     modifier = Modifier.weight(3f),
                     onClick = { selectingSide = Side.LEFT },
+                    shizukuService = shizukuService,
                 )
                 AppPane(
                     title = "RIGHT",
@@ -373,6 +386,7 @@ private fun LauncherScreen(
                     app = rightApp,
                     modifier = Modifier.weight(2f),
                     onClick = { selectingSide = Side.RIGHT },
+                    shizukuService = shizukuService,
                 )
             }
         }
@@ -386,12 +400,16 @@ private fun AppPane(
     app: InstalledApp?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    shizukuService: IShizukuLauncherService?,
 ) {
     Card(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick),
+            .then(
+                if (shizukuService != null && app != null) Modifier
+                else Modifier.clickable(onClick = onClick),
+            ),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
         border = androidx.compose.foundation.BorderStroke(2.dp, accent.copy(alpha = 0.65f)),
@@ -403,7 +421,9 @@ private fun AppPane(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -420,68 +440,206 @@ private fun AppPane(
                 )
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 if (app == null) {
-                    Box(
-                        modifier = Modifier
-                            .size(92.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(accent.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("+", color = accent, fontSize = 48.sp, fontWeight = FontWeight.Light)
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(accent.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("+", color = accent, fontSize = 48.sp, fontWeight = FontWeight.Light)
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            text = "尚未選擇 App",
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "從已安裝 App 清單選擇",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 15.sp,
+                        )
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = "尚未選擇 App",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "從已安裝 App 清單選擇",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 15.sp,
-                    )
+                } else if (shizukuService != null) {
+                    androidx.compose.runtime.key(app.packageName) {
+                        MirroredAppSurface(
+                            app = app,
+                            service = shizukuService,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp)),
+                        )
+                    }
                 } else {
-                    AppIcon(app = app, size = 92)
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = app.label,
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = app.packageName,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "視窗相容性由車機系統決定",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 14.sp,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AppIcon(app = app, size = 92)
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            text = app.label,
+                            color = Color.White,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = app.packageName,
+                            color = Color(0xFF94A3B8),
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "連接 Shizuku 後即會顯示於此框",
+                            color = Color(0xFFFBBF24),
+                            fontSize = 14.sp,
+                        )
+                    }
                 }
             }
 
             Text(
-                text =                 "會要求 Android 以 60:40 freeform 視窗開啟；車機 ROM 必須開放此功能。",
+                text = if (shizukuService != null) {
+                    "Shizuku Virtual Display 畫面；App 選擇後直接顯示於此框。"
+                } else {
+                    "連接 Shizuku 後可使用框內 Virtual Display；未連線時按原生分屏。"
+                },
                 color = Color(0xFF64748B),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+
     }
+}
+
+@Composable
+private fun MirroredAppSurface(
+    app: InstalledApp,
+    service: IShizukuLauncherService,
+    modifier: Modifier = Modifier,
+) {
+    var message by remember(app.packageName, service) { mutableStateOf("正在建立 App 畫面…") }
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            val surfaceView = android.view.SurfaceView(context)
+            var displayId = -1
+            var downX = 0
+            var downY = 0
+            var downTime = 0L
+            var downEventStarted = false
+            val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+            surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                    val width = surfaceView.width
+                    val height = surfaceView.height
+                    worker.execute {
+                        val result = runCatching {
+                            service.startMirroredApp(
+                                holder.surface,
+                                app.packageName,
+                                width,
+                                height,
+                                context.resources.displayMetrics.densityDpi,
+                            )
+                        }
+                        surfaceView.post {
+                            if (result.isSuccess) {
+                                displayId = result.getOrThrow()
+                                message = "觸控已連接 virtual display $displayId"
+                            } else {
+                                message = "框內畫面啟動失敗：${result.exceptionOrNull()?.message.orEmpty()}"
+                            }
+                        }
+                    }
+                }
+
+                override fun surfaceChanged(
+                    holder: android.view.SurfaceHolder,
+                    format: Int,
+                    width: Int,
+                    height: Int,
+                ) = Unit
+
+                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                    if (displayId >= 0) {
+                        worker.execute {
+                            runCatching { service.releaseMirroredApp(displayId) }
+                            worker.shutdown()
+                        }
+                    } else {
+                        worker.shutdown()
+                    }
+                }
+            })
+
+            surfaceView.setOnTouchListener { _, event ->
+                if (displayId < 0) return@setOnTouchListener true
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = event.x.toInt()
+                        downY = event.y.toInt()
+                        downTime = android.os.SystemClock.uptimeMillis()
+                        downEventStarted = true
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        if (!downEventStarted) return@setOnTouchListener true
+                        val upX = event.x.toInt()
+                        val upY = event.y.toInt()
+                        val duration = (
+                            android.os.SystemClock.uptimeMillis() - downTime
+                        ).coerceIn(1L, 2_000L).toInt()
+                        val distance = kotlin.math.abs(upX - downX) +
+                            kotlin.math.abs(upY - downY)
+                        worker.execute {
+                            runCatching {
+                                if (distance < 24) {
+                                    service.injectTap(displayId, upX, upY)
+                                } else {
+                                    service.injectSwipe(
+                                        displayId,
+                                        downX,
+                                        downY,
+                                        upX,
+                                        upY,
+                                        duration,
+                                    )
+                                }
+                            }
+                        }
+                        downEventStarted = false
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> downEventStarted = false
+                }
+                true
+            }
+            surfaceView
+        },
+        update = { _ -> },
+    )
+    Text(
+        text = message,
+        color = Color(0x66FFFFFF),
+        fontSize = 10.sp,
+        modifier = Modifier.padding(8.dp),
+    )
 }
 
 @Composable

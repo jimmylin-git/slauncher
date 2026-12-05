@@ -3,13 +3,18 @@ package com.slauncher.dual
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.os.Process
+import android.view.Surface
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 class ShizukuLauncherService(
     private val context: Context,
 ) : IShizukuLauncherService.Stub() {
+    private val mirroredDisplays = mutableMapOf<Int, VirtualDisplay>()
+
     override fun launchPair(
         leftPackage: String,
         rightPackage: String,
@@ -36,6 +41,65 @@ class ShizukuLauncherService(
         }.getOrElse { error ->
             "Shizuku 啟動失敗：${error.message.orEmpty()}"
         }
+    }
+
+    override fun startMirroredApp(
+        outputSurface: Surface,
+        packageName: String,
+        width: Int,
+        height: Int,
+        density: Int,
+    ): Int {
+        require(outputSurface.isValid) { "Surface 尚未就緒" }
+        require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+        val virtualDisplay = displayManager.createVirtualDisplay(
+            "slauncher-$packageName",
+            width,
+            height,
+            density,
+            outputSurface,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+        ) ?: error("車機拒絕建立 virtual display")
+        val displayId = virtualDisplay.display.displayId
+        mirroredDisplays[displayId] = virtualDisplay
+
+        runCatching {
+            launchPackageOnDisplay(packageName, displayId)
+        }.onFailure {
+            virtualDisplay.release()
+            mirroredDisplays.remove(displayId)
+            throw it
+        }
+        return displayId
+    }
+
+    override fun releaseMirroredApp(displayId: Int) {
+        mirroredDisplays.remove(displayId)?.release()
+    }
+
+    override fun injectTap(displayId: Int, x: Int, y: Int) {
+        runInputCommand(displayId, "tap", x.toString(), y.toString())
+    }
+
+    override fun injectSwipe(
+        displayId: Int,
+        startX: Int,
+        startY: Int,
+        endX: Int,
+        endY: Int,
+        durationMs: Int,
+    ) {
+        runInputCommand(
+            displayId,
+            "swipe",
+            startX.toString(),
+            startY.toString(),
+            endX.toString(),
+            endY.toString(),
+            durationMs.coerceAtLeast(1).toString(),
+        )
     }
 
     private fun launchInFreeform(intent: Intent): Int {
@@ -69,6 +133,52 @@ class ShizukuLauncherService(
 
         return findTaskId(component.packageName)
             ?: error("已啟動 ${component.packageName}，但無法取得 task id")
+    }
+
+    private fun launchPackageOnDisplay(packageName: String, displayId: Int) {
+        val component = context.packageManager
+            .getLaunchIntentForPackage(packageName)
+            ?.component
+            ?: context.packageManager
+                .getLaunchIntentForPackage(packageName)
+                ?.resolveActivity(context.packageManager)
+            ?: error("找不到 $packageName 啟動入口")
+        val result = runCommand(
+            CMD,
+            "activity",
+            "start-activity",
+            "-W",
+            "--user",
+            Process.myUid().div(PER_USER_RANGE).toString(),
+            "--display",
+            displayId.toString(),
+            "--windowingMode",
+            WINDOWING_MODE_FULLSCREEN.toString(),
+            "-a",
+            Intent.ACTION_MAIN,
+            "-c",
+            Intent.CATEGORY_LAUNCHER,
+            "-n",
+            component.flattenToString(),
+            "-f",
+            "0x10200000",
+        )
+        check(result.exitCode == 0) {
+            result.output.ifBlank { "系統拒絕在 virtual display 啟動 App" }
+        }
+    }
+
+    private fun runInputCommand(displayId: Int, vararg arguments: String) {
+        val result = runCommand(
+            CMD,
+            "input",
+            "-d",
+            displayId.toString(),
+            *arguments,
+        )
+        check(result.exitCode == 0) {
+            result.output.ifBlank { "系統拒絕注入觸控事件" }
+        }
     }
 
     private fun resizeTask(taskId: Int, bounds: Rect) {
@@ -122,6 +232,8 @@ class ShizukuLauncherService(
     }
 
     override fun destroy() {
+        mirroredDisplays.values.forEach(VirtualDisplay::release)
+        mirroredDisplays.clear()
         Process.killProcess(Process.myPid())
     }
 
@@ -134,6 +246,7 @@ class ShizukuLauncherService(
         private const val CMD = "/system/bin/cmd"
         private const val PER_USER_RANGE = 100_000
         private const val WINDOWING_MODE_FREEFORM = 5
+        private const val WINDOWING_MODE_FULLSCREEN = 1
         private const val COMMAND_TIMEOUT_SECONDS = 15L
     }
 }
