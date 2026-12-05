@@ -17,6 +17,14 @@ class ShizukuLauncherService(
     private val mirroredDisplays = mutableMapOf<Int, VirtualDisplay>()
     private val shellContext = ShellContext(context)
 
+    override fun launchFullscreenApp(launchTarget: String): String =
+        runCatching {
+            launchPackageOnDisplay(launchTarget, 0)
+            "已全螢幕開啟"
+        }.getOrElse { error ->
+            "全螢幕啟動失敗：${error.message.orEmpty()}"
+        }
+
     override fun launchPair(
         leftPackage: String,
         rightPackage: String,
@@ -162,11 +170,10 @@ class ShizukuLauncherService(
     }
 
     private fun launchPackageOnDisplay(packageName: String, displayId: Int) {
-        val component = context.packageManager
-            .getLaunchIntentForPackage(packageName)
-            ?.component
-            ?: context.packageManager
-                .getLaunchIntentForPackage(packageName)
+        val explicitComponent = android.content.ComponentName.unflattenFromString(packageName)
+        val component = explicitComponent
+            ?: context.packageManager.getLaunchIntentForPackage(packageName)?.component
+            ?: context.packageManager.getLaunchIntentForPackage(packageName)
                 ?.resolveActivity(context.packageManager)
             ?: error("找不到 $packageName 啟動入口")
         val result = runCommand(

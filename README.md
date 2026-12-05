@@ -6,6 +6,8 @@ Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右�
 
 左側 bar 底部提供垂直媒體音量控制與靜音鍵；移除 App Drawer。
 
+App picker 也會列出系統 `System Info / CAN / MCU / 車機設定` 類 hidden Activity，並保存精確的 `package/class`，讓 Shizuku 可將這類沒有 Launcher icon 的車機資訊頁放入框內。
+
 ## Shizuku 3:2 模式
 
 安裝並啟動 [Shizuku](https://shizuku.rikka.app/download/) 後，按 Launcher 上方的「連接 Shizuku」並允許權限。左右框各會建立一個 Virtual Display；選完 App 後，App 直接顯示在對應的框內，不需要再按外部雙視窗按鈕。

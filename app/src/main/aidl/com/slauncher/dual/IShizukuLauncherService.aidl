@@ -3,6 +3,8 @@ package com.slauncher.dual;
 import android.view.Surface;
 
 interface IShizukuLauncherService {
+    String launchFullscreenApp(String launchTarget);
+
     String launchPair(
         String leftPackage,
         String rightPackage,

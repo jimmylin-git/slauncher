@@ -173,8 +173,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        val leftIntent = repository.getLaunchIntent(leftApp.packageName)
-        val rightIntent = repository.getLaunchIntent(rightApp.packageName)
+        val leftIntent = repository.getLaunchIntent(leftApp)
+        val rightIntent = repository.getLaunchIntent(rightApp)
         if (leftIntent == null || rightIntent == null) {
             showMessage("無法開啟已移除或停用的 App，請重新選擇")
             return
@@ -292,7 +292,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAppFullscreen(app: InstalledApp) {
-        val intent = repository.getLaunchIntent(app.packageName)
+        privilegedService?.let { service ->
+            showMessage(service.launchFullscreenApp(app.id))
+            return
+        }
+        val intent = repository.getLaunchIntent(app)
         if (intent == null) {
             showMessage("找不到 ${app.label} 啟動入口")
             return
@@ -330,8 +334,10 @@ private fun LauncherScreen(
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
-        leftApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
-        rightApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
+        leftApp = apps.firstOrNull { it.id == repository.savedPackage(Side.LEFT) }
+            ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
+        rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
+            ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
         ratioSwapped = repository.ratioSwapped()
     }
 
@@ -352,7 +358,7 @@ private fun LauncherScreen(
                     Side.LEFT -> leftApp = selected
                     Side.RIGHT -> rightApp = selected
                 }
-                repository.savePackage(side, selected.packageName)
+                repository.savePackage(side, selected.id)
                 selectingSide = null
             },
         )
@@ -400,9 +406,9 @@ private fun LauncherScreen(
                     val previousLeft = leftApp
                     leftApp = rightApp
                     rightApp = previousLeft
-                    leftApp?.let { repository.savePackage(Side.LEFT, it.packageName) }
+                    leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
                         ?: repository.clearPackage(Side.LEFT)
-                    rightApp?.let { repository.savePackage(Side.RIGHT, it.packageName) }
+                    rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                         ?: repository.clearPackage(Side.RIGHT)
                 },
                 onChooseApp = { side ->
@@ -806,7 +812,7 @@ private fun MirroredAppSurface(
                         val result = runCatching {
                             service.startMirroredApp(
                                 holder.surface,
-                                app.packageName,
+                                app.id,
                                 width,
                                 height,
                                 context.resources.displayMetrics.densityDpi,
@@ -935,7 +941,7 @@ private fun AppPicker(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(apps, key = { it.packageName }) { app ->
+                        items(apps, key = { it.id }) { app ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -954,7 +960,9 @@ private fun AppPicker(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = app.packageName,
+                                        text = app.activityClassName?.let {
+                                            "${app.packageName}/${it.substringAfterLast('.')}"
+                                        } ?: app.packageName,
                                         color = Color(0xFF64748B),
                                         fontSize = 12.sp,
                                         maxLines = 1,

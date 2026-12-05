@@ -7,7 +7,11 @@ data class InstalledApp(
     val label: String,
     val packageName: String,
     val icon: Drawable,
-)
+    val activityClassName: String? = null,
+) {
+    val id: String
+        get() = activityClassName?.let { "$packageName/$it" } ?: packageName
+}
 
 internal fun ResolveInfo.toInstalledApp(
     packageManager: android.content.pm.PackageManager,
