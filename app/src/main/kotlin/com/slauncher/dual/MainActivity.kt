@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +60,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
@@ -323,7 +327,6 @@ private fun LauncherScreen(
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
     var ratioSwapped by remember { mutableStateOf(false) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
-    var drawerOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
@@ -332,11 +335,9 @@ private fun LauncherScreen(
         ratioSwapped = repository.ratioSwapped()
     }
 
-    if ((selectingSide != null || drawerOpen) && shizukuReady) {
+    if (selectingSide != null && shizukuReady) {
         AppPicker(
-            title = if (drawerOpen) {
-                "App Drawer"
-            } else if (selectingSide == Side.LEFT) {
+            title = if (selectingSide == Side.LEFT) {
                 "選擇左側 App"
             } else {
                 "選擇右側 App"
@@ -344,14 +345,8 @@ private fun LauncherScreen(
             apps = apps,
             onDismiss = {
                 selectingSide = null
-                drawerOpen = false
             },
             onSelect = { selected ->
-                if (drawerOpen) {
-                    drawerOpen = false
-                    onOpenFullscreen(selected)
-                    return@AppPicker
-                }
                 val side = selectingSide ?: return@AppPicker
                 when (side) {
                     Side.LEFT -> leftApp = selected
@@ -363,9 +358,8 @@ private fun LauncherScreen(
         )
     }
 
-    BackHandler(enabled = selectingSide != null || drawerOpen) {
+    BackHandler(enabled = selectingSide != null) {
         selectingSide = null
-        drawerOpen = false
     }
 
     Surface(
@@ -422,7 +416,6 @@ private fun LauncherScreen(
                     repository.clearPackage(side)
                 },
                 onOpenFullscreen = onOpenFullscreen,
-                onOpenDrawer = { drawerOpen = true },
             )
             Column(
                 modifier = Modifier
@@ -472,21 +465,20 @@ private fun AppSidebar(
     onChooseApp: (Side) -> Unit,
     onClearApp: (Side) -> Unit,
     onOpenFullscreen: (InstalledApp) -> Unit,
-    onOpenDrawer: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .width(54.dp)
+            .width(44.dp)
             .background(Color(0xFF0C1320))
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 3.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .width(46.dp)
-                .height(44.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .width(38.dp)
+                .height(38.dp)
+                .clip(RoundedCornerShape(9.dp))
                 .background(Color(0xFF2563EB))
                 .combinedClickable(
                     onClick = onSwapApps,
@@ -498,10 +490,10 @@ private fun AppSidebar(
                 Text(
                     text = if (ratioSwapped) "2:3" else "3:2",
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                 )
-                Text("↔", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("↔", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -522,16 +514,94 @@ private fun AppSidebar(
             onClear = { onClearApp(Side.RIGHT) },
             onOpenFullscreen = onOpenFullscreen,
         )
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(10.dp))
+        SidebarVolumeControl(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(max = 180.dp),
+        )
+    }
+}
+
+@Composable
+private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(android.media.AudioManager::class.java)
+    }
+    var volume by remember {
+        mutableStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+    }
+    var previousVolume by remember {
+        mutableStateOf(volume.coerceAtLeast(1))
+    }
+    val maxVolume = remember {
+        audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            .coerceAtLeast(1)
+    }
+
+    fun setVolume(next: Int) {
+        volume = next.coerceIn(0, maxVolume)
+        audioManager.setStreamVolume(
+            android.media.AudioManager.STREAM_MUSIC,
+            volume,
+            0,
+        )
+        if (volume > 0) previousVolume = volume
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .width(26.dp)
+                .weight(1f)
+                .clip(RoundedCornerShape(13.dp))
                 .background(Color(0xFF1E293B))
-                .clickable(onClick = onOpenDrawer),
+                .pointerInput(maxVolume) {
+                    detectTapGestures { offset ->
+                        setVolume(((1f - offset.y / size.height) * maxVolume).toInt())
+                    }
+                }
+                .pointerInput(maxVolume) {
+                    detectVerticalDragGestures { change, _ ->
+                        setVolume(((1f - change.position.y / size.height) * maxVolume).toInt())
+                    }
+                },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(volume.toFloat() / maxVolume)
+                    .background(
+                        if (volume == 0) Color(0xFF64748B) else Color(0xFF38BDF8),
+                        RoundedCornerShape(13.dp),
+                    ),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (volume == 0) Color(0xFFEF4444) else Color(0xFF1E293B))
+                .clickable {
+                    if (volume == 0) setVolume(previousVolume) else {
+                        previousVolume = volume.coerceAtLeast(1)
+                        setVolume(0)
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Text("▦", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (volume == 0) "M" else "♪",
+                color = Color.White,
+                fontSize = if (volume == 0) 14.sp else 18.sp,
+                fontWeight = FontWeight.Black,
+            )
         }
     }
 }
@@ -548,8 +618,8 @@ private fun SidebarAppSlot(
 ) {
     Box(
         modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
             .then(
                 if (app == null) {
@@ -565,11 +635,11 @@ private fun SidebarAppSlot(
     ) {
         if (app == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("+", color = accent, fontSize = 24.sp, fontWeight = FontWeight.Light)
-                Text(label, color = accent, fontSize = 6.sp, fontWeight = FontWeight.Black)
+                Text("+", color = accent, fontSize = 21.sp, fontWeight = FontWeight.Light)
+                Text(label, color = accent, fontSize = 5.sp, fontWeight = FontWeight.Black)
             }
         } else {
-            AppIcon(app = app, size = 34)
+            AppIcon(app = app, size = 28)
         }
     }
 }
