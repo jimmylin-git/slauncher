@@ -25,6 +25,21 @@ class LauncherRepository(private val context: Context) {
         preferences.edit().putString(side.preferenceKey, packageName).apply()
     }
 
+    fun pinnedPackages(): Set<String> =
+        preferences.getStringSet(PINNED_PACKAGES, emptySet()).orEmpty()
+
+    fun addPinnedPackage(packageName: String) {
+        savePinnedPackages(pinnedPackages() + packageName)
+    }
+
+    fun removePinnedPackage(packageName: String) {
+        savePinnedPackages(pinnedPackages() - packageName)
+    }
+
+    private fun savePinnedPackages(packages: Set<String>) {
+        preferences.edit().putStringSet(PINNED_PACKAGES, packages).apply()
+    }
+
     fun getLaunchIntent(packageName: String): Intent? =
         packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
@@ -32,6 +47,7 @@ class LauncherRepository(private val context: Context) {
 
     companion object {
         private const val PREFERENCES = "launcher_selection"
+        private const val PINNED_PACKAGES = "pinned_packages"
     }
 }
 

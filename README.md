@@ -2,6 +2,8 @@
 
 Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右兩側可各自選擇已安裝 App，版面比例為 3:2，並記住上次選擇。
 
+左側 App bar 可用 `L` / `R` 選擇目標框，點已收藏的圖示立即切換該框，按 `+` 加入新 App，長按圖示可移除收藏。
+
 ## Shizuku 3:2 模式
 
 安裝並啟動 [Shizuku](https://shizuku.rikka.app/download/) 後，按 Launcher 上方的「連接 Shizuku」並允許權限。左右框各會建立一個 Virtual Display；選完 App 後，App 直接顯示在對應的框內，不需要再按外部雙視窗按鈕。

@@ -16,6 +16,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -289,12 +291,21 @@ private fun LauncherScreen(
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var activeSide by remember { mutableStateOf(Side.LEFT) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
+    var pickingFromBar by remember { mutableStateOf(false) }
+    var pinnedPackageNames by remember { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
         leftApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
+        pinnedPackageNames = buildSet {
+            addAll(repository.pinnedPackages())
+            leftApp?.let { add(it.packageName) }
+            rightApp?.let { add(it.packageName) }
+        }
+        pinnedPackageNames.forEach(repository::addPinnedPackage)
     }
 
     if (selectingSide != null) {
@@ -309,7 +320,12 @@ private fun LauncherScreen(
                     Side.RIGHT -> rightApp = selected
                 }
                 repository.savePackage(side, selected.packageName)
+                if (pickingFromBar) {
+                    repository.addPinnedPackage(selected.packageName)
+                    pinnedPackageNames = pinnedPackageNames + selected.packageName
+                }
                 selectingSide = null
+                pickingFromBar = false
             },
         )
     }
@@ -324,14 +340,37 @@ private fun LauncherScreen(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF090D17),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    horizontal = if (compactHeader) 20.dp else 36.dp,
-                    vertical = if (compactHeader) 6.dp else 22.dp,
-                ),
-        ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            AppSidebar(
+                apps = apps,
+                pinnedPackageNames = pinnedPackageNames,
+                activeSide = activeSide,
+                onSideChange = { activeSide = it },
+                onAddApp = {
+                    pickingFromBar = true
+                    selectingSide = activeSide
+                },
+                onLaunchApp = { selected ->
+                    when (activeSide) {
+                        Side.LEFT -> leftApp = selected
+                        Side.RIGHT -> rightApp = selected
+                    }
+                    repository.savePackage(activeSide, selected.packageName)
+                },
+                onRemoveApp = { selected ->
+                    repository.removePinnedPackage(selected.packageName)
+                    pinnedPackageNames = pinnedPackageNames - selected.packageName
+                },
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(
+                        horizontal = if (compactHeader) 12.dp else 24.dp,
+                        vertical = if (compactHeader) 6.dp else 22.dp,
+                    ),
+            ) {
             if (!compactHeader) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -417,7 +456,11 @@ private fun LauncherScreen(
                     accent = Color(0xFF38BDF8),
                     app = leftApp,
                     modifier = Modifier.weight(3f),
-                    onClick = { selectingSide = Side.LEFT },
+                    onClick = {
+                        pickingFromBar = false
+                        activeSide = Side.LEFT
+                        selectingSide = Side.LEFT
+                    },
                     shizukuService = shizukuService,
                 )
                 AppPane(
@@ -425,11 +468,112 @@ private fun LauncherScreen(
                     accent = Color(0xFFF97316),
                     app = rightApp,
                     modifier = Modifier.weight(2f),
-                    onClick = { selectingSide = Side.RIGHT },
+                    onClick = {
+                        pickingFromBar = false
+                        activeSide = Side.RIGHT
+                        selectingSide = Side.RIGHT
+                    },
                     shizukuService = shizukuService,
                 )
             }
         }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppSidebar(
+    apps: List<InstalledApp>,
+    pinnedPackageNames: Set<String>,
+    activeSide: Side,
+    onSideChange: (Side) -> Unit,
+    onAddApp: () -> Unit,
+    onLaunchApp: (InstalledApp) -> Unit,
+    onRemoveApp: (InstalledApp) -> Unit,
+) {
+    val pinnedApps = apps.filter { it.packageName in pinnedPackageNames }
+    Column(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(76.dp)
+            .background(Color(0xFF0C1320))
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SidebarSideButton(
+            text = "L",
+            selected = activeSide == Side.LEFT,
+            accent = Color(0xFF38BDF8),
+            onClick = { onSideChange(Side.LEFT) },
+        )
+        Spacer(Modifier.height(6.dp))
+        SidebarSideButton(
+            text = "R",
+            selected = activeSide == Side.RIGHT,
+            accent = Color(0xFFF97316),
+            onClick = { onSideChange(Side.RIGHT) },
+        )
+        Spacer(Modifier.height(10.dp))
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items(pinnedApps, key = { it.packageName }) { app ->
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .combinedClickable(
+                            onClick = { onLaunchApp(app) },
+                            onLongClick = { onRemoveApp(app) },
+                        )
+                        .background(Color(0xFF172033)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(app = app, size = 38)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF2563EB))
+                .clickable(onClick = onAddApp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("+", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+        }
+    }
+}
+
+@Composable
+private fun SidebarSideButton(
+    text: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .width(56.dp)
+            .height(34.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accent else Color(0xFF1E293B))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) Color(0xFF07111F) else Color(0xFF94A3B8),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Black,
+        )
     }
 }
 
