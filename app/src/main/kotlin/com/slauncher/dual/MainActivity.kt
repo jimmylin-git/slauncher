@@ -659,21 +659,21 @@ private fun AppSidebar(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .width(44.dp)
+            .width(38.dp)
             .background(Color(0xFF0C1320))
-            .padding(horizontal = 3.dp, vertical = 12.dp),
+            .padding(horizontal = 2.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .width(38.dp)
-                .height(38.dp)
+                .width(32.dp)
+                .height(32.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Color(0xFF2563EB))
                 .clickable(onClick = onSwapApps),
             contentAlignment = Alignment.Center,
         ) {
-            Text("↔", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("↔", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
@@ -716,7 +716,7 @@ private fun AppSidebar(
         Spacer(Modifier.height(14.dp))
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(28.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1E293B))
                 .combinedClickable(
@@ -727,7 +727,7 @@ private fun AppSidebar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(8.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(Color.White),
             )
@@ -806,7 +806,7 @@ private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier
-                .width(26.dp)
+                .width(20.dp)
                 .weight(1f)
                 .clip(RoundedCornerShape(13.dp))
                 .background(Color(0xFF1E293B))
@@ -835,7 +835,7 @@ private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(28.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (volume == 0) Color(0xFFEF4444) else Color(0xFF1E293B))
                 .clickable {
@@ -849,7 +849,7 @@ private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
             Text(
                 text = if (volume == 0) "M" else "♪",
                 color = Color.White,
-                fontSize = if (volume == 0) 14.sp else 18.sp,
+                fontSize = if (volume == 0) 12.sp else 16.sp,
                 fontWeight = FontWeight.Black,
             )
         }
@@ -867,7 +867,7 @@ private fun SidebarAppSlot(
 ) {
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(32.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
             .then(
@@ -883,9 +883,9 @@ private fun SidebarAppSlot(
         contentAlignment = Alignment.Center,
     ) {
         if (app == null) {
-            Text("+", color = accent, fontSize = 21.sp, fontWeight = FontWeight.Light)
+            Text("+", color = accent, fontSize = 18.sp, fontWeight = FontWeight.Light)
         } else {
-            AppIcon(app = app, size = 28)
+            AppIcon(app = app, size = 24)
         }
     }
 }
