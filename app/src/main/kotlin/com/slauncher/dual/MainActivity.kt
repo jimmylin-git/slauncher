@@ -532,7 +532,23 @@ private fun LauncherScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .pointerInput(sidebarVisible) {
+                        if (!sidebarVisible) {
+                            var startedAtEdge = false
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    startedAtEdge = offset.x <= 28.dp.toPx()
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    if (startedAtEdge && dragAmount > 0) {
+                                        sidebarVisible = true
+                                        change.consume()
+                                    }
+                                },
+                            )
+                        }
+                    },
             ) {
                 if (!shizukuReady) {
                     Box(
@@ -649,24 +665,6 @@ private fun LauncherScreen(
                                 shizukuService = shizukuService,
                             )
                         }
-                    }
-                }
-                if (!sidebarVisible) {
-                    Box(
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .size(28.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(Color(0xCC1E293B))
-                            .clickable { sidebarVisible = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(Color.White),
-                        )
                     }
                 }
             }
