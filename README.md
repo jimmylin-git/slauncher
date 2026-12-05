@@ -1,12 +1,12 @@
 # SLauncher
 
-Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右兩側可各自選擇已安裝 App，版面比例為 3:2，並記住上次選擇。
+Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右兩側可各自選擇一般使用者 Launcher App，初始比例為 3:2，並可拖曳中線自由調整。
 
-左側只保留兩個 App slot：分別代表左框與右框。已選 App 短按會全螢幕開啟，長按會清除該框；清除後 slot 顯示 `+`，點擊可重新選 App。上方切換鈕短按交換左右內容，長按可在 3:2 與 2:3 之間交換左右比例。
+左側保留左右兩個 App slot，以及 2 個全螢幕快捷 App。已選 slot 短按全螢幕開啟，長按清除；清除後顯示 `+`。最上方 switch 短按交換左右內容。
 
-左側 bar 底部提供垂直媒體音量控制與靜音鍵；移除 App Drawer。
+左側 bar 底部提供垂直媒體音量控制、靜音鍵與 App Drawer。
 
-App picker 也會列出系統 `System Info / CAN / MCU / 車機設定` 類 hidden Activity，並保存精確的 `package/class`，讓 Shizuku 可將這類沒有 Launcher icon 的車機資訊頁放入框內。
+中線可自由拖曳調整左右比例，縮放會透過 `VirtualDisplay.resize()` 原地套用，不重啟框內 App。左側另有兩個全螢幕 App 快捷鍵與 App Drawer；App picker 僅顯示一般使用者 Launcher Apps。
 
 ## Shizuku 3:2 模式
 

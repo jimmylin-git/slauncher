@@ -64,10 +64,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
 import rikka.shizuku.Shizuku
+
+private const val MIN_SPLIT = 0.25f
+private const val MAX_SPLIT = 0.75f
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
@@ -352,8 +357,13 @@ private fun LauncherScreen(
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
-    var ratioSwapped by remember { mutableStateOf(false) }
+    var splitFraction by remember { mutableStateOf(0.6f) }
+    var panesWidth by remember { mutableStateOf(1) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
+    var selectingShortcut by remember { mutableStateOf<Int?>(null) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var shortcutOne by remember { mutableStateOf<InstalledApp?>(null) }
+    var shortcutTwo by remember { mutableStateOf<InstalledApp?>(null) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
@@ -361,12 +371,18 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        ratioSwapped = repository.ratioSwapped()
+        splitFraction = repository.splitFraction().coerceIn(MIN_SPLIT, MAX_SPLIT)
+        shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
+        shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
     }
 
-    if (selectingSide != null && shizukuReady) {
+    if ((selectingSide != null || selectingShortcut != null || drawerOpen) && shizukuReady) {
         AppPicker(
-            title = if (selectingSide == Side.LEFT) {
+            title = if (drawerOpen) {
+                "App Drawer"
+            } else if (selectingShortcut != null) {
+                "選擇快捷 App ${selectingShortcut}"
+            } else if (selectingSide == Side.LEFT) {
                 "選擇左側 App"
             } else {
                 "選擇右側 App"
@@ -374,8 +390,21 @@ private fun LauncherScreen(
             apps = apps,
             onDismiss = {
                 selectingSide = null
+                selectingShortcut = null
+                drawerOpen = false
             },
             onSelect = { selected ->
+                if (drawerOpen) {
+                    drawerOpen = false
+                    onOpenFullscreen(selected)
+                    return@AppPicker
+                }
+                selectingShortcut?.let { shortcut ->
+                    if (shortcut == 1) shortcutOne = selected else shortcutTwo = selected
+                    repository.saveShortcutApp(shortcut, selected.id)
+                    selectingShortcut = null
+                    return@AppPicker
+                }
                 val side = selectingSide ?: return@AppPicker
                 when (side) {
                     Side.LEFT -> leftApp = selected
@@ -387,8 +416,10 @@ private fun LauncherScreen(
         )
     }
 
-    BackHandler(enabled = selectingSide != null) {
+    BackHandler(enabled = selectingSide != null || selectingShortcut != null || drawerOpen) {
         selectingSide = null
+        selectingShortcut = null
+        drawerOpen = false
     }
 
     Surface(
@@ -420,11 +451,6 @@ private fun LauncherScreen(
             AppSidebar(
                 leftApp = leftApp,
                 rightApp = rightApp,
-                ratioSwapped = ratioSwapped,
-                onSwapRatio = {
-                    ratioSwapped = !ratioSwapped
-                    repository.saveRatioSwapped(ratioSwapped)
-                },
                 onSwapApps = {
                     val previousLeft = leftApp
                     leftApp = rightApp
@@ -445,6 +471,14 @@ private fun LauncherScreen(
                     repository.clearPackage(side)
                 },
                 onOpenFullscreen = onOpenFullscreen,
+                shortcutOne = shortcutOne,
+                shortcutTwo = shortcutTwo,
+                onChooseShortcut = { selectingShortcut = it },
+                onClearShortcut = { shortcut ->
+                    if (shortcut == 1) shortcutOne = null else shortcutTwo = null
+                    repository.clearShortcutApp(shortcut)
+                },
+                onOpenDrawer = { drawerOpen = true },
             )
             Column(
                 modifier = Modifier
@@ -455,26 +489,57 @@ private fun LauncherScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .weight(1f)
+                        .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
                 ) {
                     AppPane(
                         title = "LEFT",
                         accent = Color(0xFF38BDF8),
                         app = leftApp,
-                        modifier = Modifier.weight(if (ratioSwapped) 2f else 3f),
+                        modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
                         onClick = { selectingSide = Side.LEFT },
                         shizukuService = shizukuService,
-                        refreshKey = ratioSwapped,
                     )
+                    Box(
+                        modifier = Modifier
+                            .width(12.dp)
+                            .fillMaxHeight()
+                            .background(Color(0x33000000))
+                            .pointerInput(panesWidth) {
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        splitFraction = (
+                                            splitFraction + dragAmount / panesWidth.toFloat()
+                                        ).coerceIn(MIN_SPLIT, MAX_SPLIT)
+                                    },
+                                    onDragEnd = {
+                                        repository.saveSplitFraction(splitFraction)
+                                    },
+                                    onDragCancel = {
+                                        repository.saveSplitFraction(splitFraction)
+                                    },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(72.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(0xFF94A3B8)),
+                        )
+                    }
                     AppPane(
                         title = "RIGHT",
                         accent = Color(0xFFF97316),
                         app = rightApp,
-                        modifier = Modifier.weight(if (ratioSwapped) 3f else 2f),
+                        modifier = Modifier.weight(
+                            (1f - splitFraction).coerceAtLeast(0.05f),
+                        ),
                         onClick = { selectingSide = Side.RIGHT },
                         shizukuService = shizukuService,
-                        refreshKey = ratioSwapped,
                     )
                 }
             }
@@ -488,12 +553,15 @@ private fun LauncherScreen(
 private fun AppSidebar(
     leftApp: InstalledApp?,
     rightApp: InstalledApp?,
-    ratioSwapped: Boolean,
-    onSwapRatio: () -> Unit,
     onSwapApps: () -> Unit,
     onChooseApp: (Side) -> Unit,
     onClearApp: (Side) -> Unit,
     onOpenFullscreen: (InstalledApp) -> Unit,
+    shortcutOne: InstalledApp?,
+    shortcutTwo: InstalledApp?,
+    onChooseShortcut: (Int) -> Unit,
+    onClearShortcut: (Int) -> Unit,
+    onOpenDrawer: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -509,21 +577,10 @@ private fun AppSidebar(
                 .height(38.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Color(0xFF2563EB))
-                .combinedClickable(
-                    onClick = onSwapApps,
-                    onLongClick = onSwapRatio,
-                ),
+                .clickable(onClick = onSwapApps),
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (ratioSwapped) "2:3" else "3:2",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                )
-                Text("↔", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
+            Text("↔", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(10.dp))
         SidebarAppSlot(
@@ -543,12 +600,40 @@ private fun AppSidebar(
             onClear = { onClearApp(Side.RIGHT) },
             onOpenFullscreen = onOpenFullscreen,
         )
+        Spacer(Modifier.height(8.dp))
+        SidebarAppSlot(
+            label = "1",
+            app = shortcutOne,
+            accent = Color(0xFFA78BFA),
+            onChoose = { onChooseShortcut(1) },
+            onClear = { onClearShortcut(1) },
+            onOpenFullscreen = onOpenFullscreen,
+        )
+        Spacer(Modifier.height(8.dp))
+        SidebarAppSlot(
+            label = "2",
+            app = shortcutTwo,
+            accent = Color(0xFF34D399),
+            onChoose = { onChooseShortcut(2) },
+            onClear = { onClearShortcut(2) },
+            onOpenFullscreen = onOpenFullscreen,
+        )
         Spacer(Modifier.height(10.dp))
         SidebarVolumeControl(
             modifier = Modifier
                 .weight(1f)
                 .heightIn(max = 180.dp),
         )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF1E293B))
+                .clickable(onClick = onOpenDrawer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("▦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -681,7 +766,6 @@ private fun AppPane(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     shizukuService: IShizukuLauncherService?,
-    refreshKey: Boolean,
 ) {
     val mirroredApp = app?.takeIf { shizukuService != null }
     val mirrored = mirroredApp != null
@@ -701,7 +785,7 @@ private fun AppPane(
         ),
     ) {
         if (mirrored) {
-            androidx.compose.runtime.key(mirroredApp!!.packageName, refreshKey) {
+            androidx.compose.runtime.key(mirroredApp!!.packageName) {
                 MirroredAppSurface(
                     app = mirroredApp,
                     service = shizukuService!!,
@@ -857,7 +941,19 @@ private fun MirroredAppSurface(
                     format: Int,
                     width: Int,
                     height: Int,
-                ) = Unit
+                ) {
+                    if (displayId < 0) return
+                    worker.execute {
+                        runCatching {
+                            service.resizeMirroredApp(
+                                displayId,
+                                width,
+                                height,
+                                context.resources.displayMetrics.densityDpi,
+                            )
+                        }
+                    }
+                }
 
                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
                     if (displayId >= 0) {

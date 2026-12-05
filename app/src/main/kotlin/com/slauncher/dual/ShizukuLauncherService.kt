@@ -91,6 +91,17 @@ class ShizukuLauncherService(
         mirroredDisplays.remove(displayId)?.release()
     }
 
+    override fun resizeMirroredApp(
+        displayId: Int,
+        width: Int,
+        height: Int,
+        density: Int,
+    ) {
+        require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
+        mirroredDisplays[displayId]?.resize(width, height, density)
+            ?: error("Virtual Display $displayId 已關閉")
+    }
+
     override fun injectTap(displayId: Int, x: Int, y: Int) {
         runInputCommand(displayId, "tap", x.toString(), y.toString())
     }
