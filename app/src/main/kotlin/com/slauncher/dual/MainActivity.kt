@@ -471,7 +471,7 @@ private fun AppSidebar(
             .fillMaxHeight()
             .width(44.dp)
             .background(Color(0xFF0C1320))
-            .padding(horizontal = 3.dp, vertical = 4.dp),
+            .padding(horizontal = 3.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
