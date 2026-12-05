@@ -487,12 +487,26 @@ private fun LauncherScreen(
             AppSidebar(
                 onSwapApps = {
                     val previousLeft = leftApp
+                    val previousShortcutOne = shortcutOne
+                    val previousShortcutTwo = shortcutTwo
                     leftApp = rightApp
                     rightApp = previousLeft
+                    shortcutOne = shortcutThree
+                    shortcutTwo = shortcutFour
+                    shortcutThree = previousShortcutOne
+                    shortcutFour = previousShortcutTwo
                     leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
                         ?: repository.clearPackage(Side.LEFT)
                     rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                         ?: repository.clearPackage(Side.RIGHT)
+                    shortcutOne?.let { repository.saveShortcutApp(1, it.id) }
+                        ?: repository.clearShortcutApp(1)
+                    shortcutTwo?.let { repository.saveShortcutApp(2, it.id) }
+                        ?: repository.clearShortcutApp(2)
+                    shortcutThree?.let { repository.saveShortcutApp(3, it.id) }
+                        ?: repository.clearShortcutApp(3)
+                    shortcutFour?.let { repository.saveShortcutApp(4, it.id) }
+                        ?: repository.clearShortcutApp(4)
                 },
                 shortcutOne = shortcutOne,
                 shortcutTwo = shortcutTwo,
