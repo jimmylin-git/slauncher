@@ -497,14 +497,16 @@ private fun LauncherScreen(
                             .weight(1f)
                             .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
                     ) {
-                        AppPane(
-                            title = "LEFT",
-                            accent = Color(0xFF38BDF8),
-                            app = leftApp,
-                            modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
-                            onClick = { selectingSide = Side.LEFT },
-                            shizukuService = shizukuService,
-                        )
+                        androidx.compose.runtime.key(leftApp?.id ?: "empty-left") {
+                            AppPane(
+                                title = "LEFT",
+                                accent = Color(0xFF38BDF8),
+                                app = leftApp,
+                                modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
+                                onClick = { selectingSide = Side.LEFT },
+                                shizukuService = shizukuService,
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .width(12.dp)
@@ -538,16 +540,18 @@ private fun LauncherScreen(
                                     .background(Color(0xFF94A3B8)),
                             )
                         }
-                        AppPane(
-                            title = "RIGHT",
-                            accent = Color(0xFFF97316),
-                            app = rightApp,
-                            modifier = Modifier.weight(
-                                (1f - splitFraction).coerceAtLeast(0.05f),
-                            ),
-                            onClick = { selectingSide = Side.RIGHT },
-                            shizukuService = shizukuService,
-                        )
+                        androidx.compose.runtime.key(rightApp?.id ?: "empty-right") {
+                            AppPane(
+                                title = "RIGHT",
+                                accent = Color(0xFFF97316),
+                                app = rightApp,
+                                modifier = Modifier.weight(
+                                    (1f - splitFraction).coerceAtLeast(0.05f),
+                                ),
+                                onClick = { selectingSide = Side.RIGHT },
+                                shizukuService = shizukuService,
+                            )
+                        }
                     }
                 }
             }
@@ -785,13 +789,11 @@ private fun AppPane(
         ),
     ) {
         if (mirrored) {
-            androidx.compose.runtime.key(mirroredApp!!.packageName) {
-                MirroredAppSurface(
-                    app = mirroredApp,
-                    service = shizukuService!!,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            MirroredAppSurface(
+                app = mirroredApp!!,
+                service = shizukuService!!,
+                modifier = Modifier.fillMaxSize(),
+            )
         } else {
             Column(
                 modifier = Modifier
