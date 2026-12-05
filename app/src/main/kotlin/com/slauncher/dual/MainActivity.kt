@@ -377,7 +377,7 @@ private fun LauncherScreen(
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
     }
 
-    if ((selectingSide != null || selectingShortcut != null || drawerOpen) && shizukuReady) {
+    if (selectingSide != null || selectingShortcut != null || drawerOpen) {
         AppPicker(
             title = if (drawerOpen) {
                 "App Drawer"
@@ -428,27 +428,6 @@ private fun LauncherScreen(
         color = Color(0xFF090D17),
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
-        if (!shizukuReady) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "等待 Shizuku 連線",
-                        color = Color.White,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "此 Launcher 必須由 Shizuku 啟動。",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 14.sp,
-                    )
-                }
-            }
-        } else {
             AppSidebar(
                 leftApp = leftApp,
                 rightApp = rightApp,
@@ -487,64 +466,85 @@ private fun LauncherScreen(
                     .fillMaxHeight()
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
-                ) {
-                    AppPane(
-                        title = "LEFT",
-                        accent = Color(0xFF38BDF8),
-                        app = leftApp,
-                        modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
-                        onClick = { selectingSide = Side.LEFT },
-                        shizukuService = shizukuService,
-                    )
+                if (!shizukuReady) {
                     Box(
-                        modifier = Modifier
-                            .width(12.dp)
-                            .fillMaxHeight()
-                            .background(Color(0x33000000))
-                            .pointerInput(panesWidth) {
-                                detectHorizontalDragGestures(
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        splitFraction = (
-                                            splitFraction + dragAmount / panesWidth.toFloat()
-                                        ).coerceIn(MIN_SPLIT, MAX_SPLIT)
-                                    },
-                                    onDragEnd = {
-                                        repository.saveSplitFraction(splitFraction)
-                                    },
-                                    onDragCancel = {
-                                        repository.saveSplitFraction(splitFraction)
-                                    },
-                                )
-                            },
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "等待 Shizuku 連線",
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "左側控制列仍可使用。",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 14.sp,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
+                    ) {
+                        AppPane(
+                            title = "LEFT",
+                            accent = Color(0xFF38BDF8),
+                            app = leftApp,
+                            modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
+                            onClick = { selectingSide = Side.LEFT },
+                            shizukuService = shizukuService,
+                        )
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
-                                .height(72.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(Color(0xFF94A3B8)),
+                                .width(12.dp)
+                                .fillMaxHeight()
+                                .background(Color(0x33000000))
+                                .pointerInput(panesWidth) {
+                                    detectHorizontalDragGestures(
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            splitFraction = (
+                                                splitFraction + dragAmount / panesWidth.toFloat()
+                                            ).coerceIn(MIN_SPLIT, MAX_SPLIT)
+                                        },
+                                        onDragEnd = {
+                                            repository.saveSplitFraction(splitFraction)
+                                        },
+                                        onDragCancel = {
+                                            repository.saveSplitFraction(splitFraction)
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(72.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color(0xFF94A3B8)),
+                            )
+                        }
+                        AppPane(
+                            title = "RIGHT",
+                            accent = Color(0xFFF97316),
+                            app = rightApp,
+                            modifier = Modifier.weight(
+                                (1f - splitFraction).coerceAtLeast(0.05f),
+                            ),
+                            onClick = { selectingSide = Side.RIGHT },
+                            shizukuService = shizukuService,
                         )
                     }
-                    AppPane(
-                        title = "RIGHT",
-                        accent = Color(0xFFF97316),
-                        app = rightApp,
-                        modifier = Modifier.weight(
-                            (1f - splitFraction).coerceAtLeast(0.05f),
-                        ),
-                        onClick = { selectingSide = Side.RIGHT },
-                        shizukuService = shizukuService,
-                    )
                 }
             }
-        }
         }
     }
 }
