@@ -32,8 +32,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1048,43 +1049,58 @@ private fun AppPicker(
                         Text("找不到可啟動的 App", color = Color(0xFF94A3B8))
                     }
                 } else {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 140.dp),
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 20.dp,
+                            top = 10.dp,
+                            end = 20.dp,
+                            bottom = 16.dp,
+                        ),
                     ) {
                         items(apps, key = { it.id }) { app ->
-                            Row(
+                            Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSelect(app) }
-                                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .height(128.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = Color(0xFF182337),
+                                ),
                             ) {
-                                AppIcon(app = app, size = 48)
-                                Spacer(Modifier.width(16.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    AppIcon(app = app, size = 54)
+                                    Spacer(Modifier.height(10.dp))
                                     Text(
                                         text = app.label,
                                         color = Color.White,
-                                        fontSize = 17.sp,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
                                     )
                                     Text(
                                         text = app.activityClassName?.let {
                                             "${app.packageName}/${it.substringAfterLast('.')}"
                                         } ?: app.packageName,
                                         color = Color(0xFF64748B),
-                                        fontSize = 12.sp,
+                                        fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
-                                Text(
-                                    text = "可選",
-                                    color = Color(0xFF4ADE80),
-                                    fontSize = 13.sp,
-                                )
                             }
                         }
                     }
