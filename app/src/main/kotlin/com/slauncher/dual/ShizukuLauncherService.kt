@@ -45,6 +45,7 @@ class ShizukuLauncherService(
         }
     }
 
+    @Suppress("WrongConstant")
     override fun startMirroredApp(
         outputSurface: Surface,
         packageName: String,
@@ -62,7 +63,8 @@ class ShizukuLauncherService(
             density,
             outputSurface,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL,
         ) ?: error("車機拒絕建立 virtual display")
         val displayId = virtualDisplay.display.displayId
         mirroredDisplays[displayId] = virtualDisplay
@@ -271,6 +273,7 @@ class ShizukuLauncherService(
         private const val PER_USER_RANGE = 100_000
         private const val WINDOWING_MODE_FREEFORM = 5
         private const val WINDOWING_MODE_FULLSCREEN = 1
+        private const val VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
         private const val COMMAND_TIMEOUT_SECONDS = 15L
     }
 

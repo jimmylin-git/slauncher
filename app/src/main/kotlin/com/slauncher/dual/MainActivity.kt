@@ -322,7 +322,7 @@ private fun LauncherScreen(
         selectingSide = null
     }
 
-    val compactHeader = shizukuReady && (leftApp != null || rightApp != null)
+    val compactHeader = leftApp != null || rightApp != null
 
     Surface(
         modifier = Modifier.fillMaxSize(),
