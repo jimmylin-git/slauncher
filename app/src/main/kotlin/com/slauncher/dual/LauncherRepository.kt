@@ -46,6 +46,13 @@ class LauncherRepository(private val context: Context) {
         preferences.edit().putBoolean(RATIO_SWAPPED, swapped).apply()
     }
 
+    fun homeRolePrompted(): Boolean =
+        preferences.getBoolean(HOME_ROLE_PROMPTED, false)
+
+    fun markHomeRolePrompted() {
+        preferences.edit().putBoolean(HOME_ROLE_PROMPTED, true).apply()
+    }
+
     fun getLaunchIntent(app: InstalledApp): Intent? {
         val intent = app.activityClassName?.let { className ->
             Intent(Intent.ACTION_MAIN).setClassName(app.packageName, className)
@@ -86,6 +93,7 @@ class LauncherRepository(private val context: Context) {
     companion object {
         private const val PREFERENCES = "launcher_selection"
         private const val RATIO_SWAPPED = "ratio_swapped"
+        private const val HOME_ROLE_PROMPTED = "home_role_prompted"
         private val SYSTEM_ACTIVITY_KEYWORDS = listOf(
             "systeminfo",
             "system_info",

@@ -3,6 +3,7 @@ package com.slauncher.dual
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.app.ActivityOptions
+import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -79,7 +80,8 @@ class MainActivity : ComponentActivity() {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             privilegedService = IShizukuLauncherService.Stub.asInterface(service)
             shizukuReady = privilegedService != null
-            showMessage("Shizuku 連線完成，可嘗試 3:2 分屏")
+            requestHomeRoleIfNeeded()
+            showMessage("Shizuku 連線完成，工作區已就緒")
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -310,6 +312,27 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    private fun requestHomeRoleIfNeeded() {
+        val roleManager = getSystemService(RoleManager::class.java) ?: return
+        if (!roleManager.isRoleAvailable(RoleManager.ROLE_HOME) ||
+            roleManager.isRoleHeld(RoleManager.ROLE_HOME) ||
+            repository.homeRolePrompted()
+        ) {
+            return
+        }
+        repository.markHomeRolePrompted()
+        runCatching {
+            startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+        }.onFailure {
+            runCatching {
+                startActivity(
+                Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
         }
     }
 
