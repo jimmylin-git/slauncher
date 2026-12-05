@@ -332,78 +332,77 @@ private fun LauncherScreen(
                     vertical = if (compactHeader) 6.dp else 22.dp,
                 ),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(
-                        text = "SLAUNCHER",
-                        color = Color.White,
-                        fontSize = if (compactHeader) 16.sp else 28.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = if (compactHeader) 2.sp else 4.sp,
-                    )
-                    if (!compactHeader) {
+            if (!compactHeader) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text(
+                            text = "SLAUNCHER",
+                            color = Color.White,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 4.sp,
+                        )
                         Text(
                             text = "1920 × 720・3:2 雙 App 工作區",
                             color = Color(0xFF94A3B8),
                             fontSize = 15.sp,
                         )
                     }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = onEnableShizuku,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (shizukuReady) Color(0xFF2563EB)
-                            else Color(0xFF334155),
-                        ),
-                        modifier = Modifier.height(if (compactHeader) 36.dp else 52.dp),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            if (shizukuReady) "Shizuku 已連線" else "連接 Shizuku",
-                            fontSize = if (compactHeader) 11.sp else 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    if (shizukuReady && !compactHeader) {
-                        Text(
-                            text = "選擇 App 後直接顯示在框內",
-                            color = Color(0xFF86EFAC),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    } else {
                         Button(
-                            onClick = {
-                                val left = leftApp
-                                val right = rightApp
-                                when {
-                                    left == null || right == null ->
-                                        onMessage("請先選擇左右兩側的 App")
-                                    left.packageName == right.packageName ->
-                                        onMessage("左右兩側請選擇不同的 App")
-                                    else -> onLaunch(left, right)
-                                }
-                            },
+                            onClick = onEnableShizuku,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF22C55E),
-                                contentColor = Color(0xFF052E16),
+                                containerColor = if (shizukuReady) Color(0xFF2563EB)
+                                else Color(0xFF334155),
                             ),
                             modifier = Modifier.height(52.dp),
                         ) {
-                            Text("原生分屏", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (shizukuReady) "Shizuku 已連線" else "連接 Shizuku",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (shizukuReady) {
+                            Text(
+                                text = "選擇 App 後直接顯示在框內",
+                                color = Color(0xFF86EFAC),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else {
+                            Button(
+                                onClick = {
+                                    val left = leftApp
+                                    val right = rightApp
+                                    when {
+                                        left == null || right == null ->
+                                            onMessage("請先選擇左右兩側的 App")
+                                        left.packageName == right.packageName ->
+                                            onMessage("左右兩側請選擇不同的 App")
+                                        else -> onLaunch(left, right)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF22C55E),
+                                    contentColor = Color(0xFF052E16),
+                                ),
+                                modifier = Modifier.height(52.dp),
+                            ) {
+                                Text("原生分屏", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(20.dp))
             }
-
-            Spacer(Modifier.height(if (compactHeader) 6.dp else 20.dp))
 
             Row(
                 modifier = Modifier
@@ -443,6 +442,8 @@ private fun AppPane(
     onClick: () -> Unit,
     shizukuService: IShizukuLauncherService?,
 ) {
+    val mirroredApp = app?.takeIf { shizukuService != null }
+    val mirrored = mirroredApp != null
     Card(
         modifier = modifier
             .fillMaxHeight()
@@ -453,119 +454,117 @@ private fun AppPane(
             ),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
-        border = androidx.compose.foundation.BorderStroke(2.dp, accent.copy(alpha = 0.65f)),
+        border = androidx.compose.foundation.BorderStroke(
+            if (mirrored) 1.dp else 2.dp,
+            accent.copy(alpha = if (mirrored) 0.2f else 0.65f),
+        ),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(28.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onClick),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    color = accent,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.sp,
-                )
-                Text(
-                    text = "點此選擇",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 14.sp,
+        if (mirrored) {
+            androidx.compose.runtime.key(mirroredApp!!.packageName) {
+                MirroredAppSurface(
+                    app = mirroredApp,
+                    service = shizukuService!!,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
-
-            Box(
+        } else {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
+                    .fillMaxSize()
+                    .padding(28.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                if (app == null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(accent.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onClick),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title,
+                        color = accent,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp,
+                    )
+                    Text(
+                        text = "點此選擇",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 14.sp,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (app == null) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text("+", color = accent, fontSize = 48.sp, fontWeight = FontWeight.Light)
+                            Box(
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(accent.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("+", color = accent, fontSize = 48.sp, fontWeight = FontWeight.Light)
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                text = "尚未選擇 App",
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "從已安裝 App 清單選擇",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 15.sp,
+                            )
                         }
-                        Spacer(Modifier.height(18.dp))
-                        Text(
-                            text = "尚未選擇 App",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "從已安裝 App 清單選擇",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 15.sp,
-                        )
-                    }
-                } else if (shizukuService != null) {
-                    androidx.compose.runtime.key(app.packageName) {
-                        MirroredAppSurface(
-                            app = app,
-                            service = shizukuService,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp)),
-                        )
-                    }
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        AppIcon(app = app, size = 92)
-                        Spacer(Modifier.height(18.dp))
-                        Text(
-                            text = app.label,
-                            color = Color.White,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = app.packageName,
-                            color = Color(0xFF94A3B8),
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "連接 Shizuku 後即會顯示於此框",
-                            color = Color(0xFFFBBF24),
-                            fontSize = 14.sp,
-                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AppIcon(app = app, size = 92)
+                            Spacer(Modifier.height(18.dp))
+                            Text(
+                                text = app.label,
+                                color = Color.White,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = app.packageName,
+                                color = Color(0xFF94A3B8),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "連接 Shizuku 後即會顯示於此框",
+                                color = Color(0xFFFBBF24),
+                                fontSize = 14.sp,
+                            )
+                        }
                     }
                 }
+
+                Text(
+                    text = "連接 Shizuku 後可使用框內 Virtual Display；未連線時按原生分屏。",
+                    color = Color(0xFF64748B),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-
-            Text(
-                text = if (shizukuService != null) {
-                    "Shizuku Virtual Display 畫面；App 選擇後直接顯示於此框。"
-                } else {
-                    "連接 Shizuku 後可使用框內 Virtual Display；未連線時按原生分屏。"
-                },
-                color = Color(0xFF64748B),
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
-
     }
 }
 
