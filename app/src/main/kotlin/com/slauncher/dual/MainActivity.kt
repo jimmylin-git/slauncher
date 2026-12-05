@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
 import rikka.shizuku.Shizuku
 
@@ -107,6 +109,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideSystemBars()
         repository = LauncherRepository(applicationContext)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListener(binderReceivedListener)
@@ -129,6 +132,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         autoConnectShizuku()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
     }
 
     override fun onDestroy() {
@@ -271,6 +279,14 @@ class MainActivity : ComponentActivity() {
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun hideSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     companion object {
@@ -446,6 +462,7 @@ private fun LauncherScreen(
                         selectingSide = Side.LEFT
                     },
                     shizukuService = shizukuService,
+                    refreshKey = ratioSwapped,
                 )
                 AppPane(
                     title = "RIGHT",
@@ -456,6 +473,7 @@ private fun LauncherScreen(
                         selectingSide = Side.RIGHT
                     },
                     shizukuService = shizukuService,
+                    refreshKey = ratioSwapped,
                 )
             }
         }
@@ -476,16 +494,16 @@ private fun AppSidebar(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .width(76.dp)
+            .width(54.dp)
             .background(Color(0xFF0C1320))
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .width(56.dp)
-                .height(54.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .width(46.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF2563EB))
                 .clickable(onClick = onSwapRatio),
             contentAlignment = Alignment.Center,
@@ -494,13 +512,13 @@ private fun AppSidebar(
                 Text(
                     text = if (ratioSwapped) "2:3" else "3:2",
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
                 )
-                Text("↔", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("↔", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(10.dp))
         SidebarAppSlot(
             label = "LEFT",
             app = leftApp,
@@ -508,7 +526,7 @@ private fun AppSidebar(
             onChoose = { onChooseApp(Side.LEFT) },
             onClear = { onClearApp(Side.LEFT) },
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
         SidebarAppSlot(
             label = "RIGHT",
             app = rightApp,
@@ -530,8 +548,8 @@ private fun SidebarAppSlot(
 ) {
     Box(
         modifier = Modifier
-            .size(58.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .size(46.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
             .then(
                 if (app == null) {
@@ -547,11 +565,11 @@ private fun SidebarAppSlot(
     ) {
         if (app == null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("+", color = accent, fontSize = 28.sp, fontWeight = FontWeight.Light)
-                Text(label, color = accent, fontSize = 7.sp, fontWeight = FontWeight.Black)
+                Text("+", color = accent, fontSize = 24.sp, fontWeight = FontWeight.Light)
+                Text(label, color = accent, fontSize = 6.sp, fontWeight = FontWeight.Black)
             }
         } else {
-            AppIcon(app = app, size = 42)
+            AppIcon(app = app, size = 34)
         }
     }
 }
@@ -564,6 +582,7 @@ private fun AppPane(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     shizukuService: IShizukuLauncherService?,
+    refreshKey: Boolean,
 ) {
     val mirroredApp = app?.takeIf { shizukuService != null }
     val mirrored = mirroredApp != null
@@ -583,7 +602,7 @@ private fun AppPane(
         ),
     ) {
         if (mirrored) {
-            androidx.compose.runtime.key(mirroredApp!!.packageName) {
+            androidx.compose.runtime.key(mirroredApp!!.packageName, refreshKey) {
                 MirroredAppSurface(
                     app = mirroredApp,
                     service = shizukuService!!,
