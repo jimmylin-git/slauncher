@@ -911,7 +911,8 @@ private fun MirroredAppSurface(
             var downY = 0
             var downTime = 0L
             var downEventStarted = false
-            val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+            val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+            var resizeTask: java.util.concurrent.ScheduledFuture<*>? = null
 
             surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: android.view.SurfaceHolder) {
@@ -945,19 +946,25 @@ private fun MirroredAppSurface(
                     height: Int,
                 ) {
                     if (displayId < 0) return
-                    worker.execute {
-                        runCatching {
-                            service.resizeMirroredApp(
-                                displayId,
-                                width,
-                                height,
-                                context.resources.displayMetrics.densityDpi,
-                            )
-                        }
-                    }
+                    resizeTask?.cancel(false)
+                    resizeTask = worker.schedule(
+                        {
+                            runCatching {
+                                service.resizeMirroredApp(
+                                    displayId,
+                                    width,
+                                    height,
+                                    context.resources.displayMetrics.densityDpi,
+                                )
+                            }
+                        },
+                        180L,
+                        java.util.concurrent.TimeUnit.MILLISECONDS,
+                    )
                 }
 
                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                    resizeTask?.cancel(false)
                     if (displayId >= 0) {
                         worker.execute {
                             runCatching { service.releaseMirroredApp(displayId) }
