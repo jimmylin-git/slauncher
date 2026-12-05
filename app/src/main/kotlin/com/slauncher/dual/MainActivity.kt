@@ -370,6 +370,8 @@ private fun LauncherScreen(
     var drawerOpen by remember { mutableStateOf(false) }
     var shortcutOne by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutTwo by remember { mutableStateOf<InstalledApp?>(null) }
+    var shortcutThree by remember { mutableStateOf<InstalledApp?>(null) }
+    var shortcutFour by remember { mutableStateOf<InstalledApp?>(null) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
@@ -384,6 +386,16 @@ private fun LauncherScreen(
         splitFraction = snapSplitFraction(repository.splitFraction())
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
+        shortcutThree = apps.firstOrNull { it.id == repository.shortcutApp(3) }
+        shortcutFour = apps.firstOrNull { it.id == repository.shortcutApp(4) }
+        if (shortcutOne == null && shortcutTwo == null && leftApp != null) {
+            shortcutOne = leftApp
+            repository.saveShortcutApp(1, leftApp!!.id)
+        }
+        if (shortcutThree == null && shortcutFour == null && rightApp != null) {
+            shortcutThree = rightApp
+            repository.saveShortcutApp(3, rightApp!!.id)
+        }
     }
 
     if (selectingSide != null || selectingShortcut != null || drawerOpen) {
@@ -410,8 +422,30 @@ private fun LauncherScreen(
                     return@AppPicker
                 }
                 selectingShortcut?.let { shortcut ->
-                    if (shortcut == 1) shortcutOne = selected else shortcutTwo = selected
+                    val targetSide = if (shortcut <= 2) Side.LEFT else Side.RIGHT
+                    val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
+                    if (otherApp?.id == selected.id) {
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            "左右框不能選同一個 App",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return@AppPicker
+                    }
+                    when (shortcut) {
+                        1 -> shortcutOne = selected
+                        2 -> shortcutTwo = selected
+                        3 -> shortcutThree = selected
+                        else -> shortcutFour = selected
+                    }
                     repository.saveShortcutApp(shortcut, selected.id)
+                    if (targetSide == Side.LEFT) {
+                        leftApp = selected
+                        repository.savePackage(Side.LEFT, selected.id)
+                    } else {
+                        rightApp = selected
+                        repository.savePackage(Side.RIGHT, selected.id)
+                    }
                     selectingShortcut = null
                     return@AppPicker
                 }
@@ -451,8 +485,6 @@ private fun LauncherScreen(
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
             AppSidebar(
-                leftApp = leftApp,
-                rightApp = rightApp,
                 onSwapApps = {
                     val previousLeft = leftApp
                     leftApp = rightApp
@@ -462,23 +494,51 @@ private fun LauncherScreen(
                     rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                         ?: repository.clearPackage(Side.RIGHT)
                 },
-                onChooseApp = { side ->
-                    selectingSide = side
-                },
-                onClearApp = { side ->
-                    when (side) {
-                        Side.LEFT -> leftApp = null
-                        Side.RIGHT -> rightApp = null
-                    }
-                    repository.clearPackage(side)
-                },
-                onOpenFullscreen = onOpenFullscreen,
                 shortcutOne = shortcutOne,
                 shortcutTwo = shortcutTwo,
+                shortcutThree = shortcutThree,
+                shortcutFour = shortcutFour,
                 onChooseShortcut = { selectingShortcut = it },
+                onActivateShortcut = { shortcut, selected ->
+                    if (shortcut <= 2) {
+                        if (rightApp?.id == selected.id) {
+                            android.widget.Toast.makeText(
+                                uiContext,
+                                "左右框不能選同一個 App",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            leftApp = selected
+                            repository.savePackage(Side.LEFT, selected.id)
+                        }
+                    } else if (leftApp?.id == selected.id) {
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            "左右框不能選同一個 App",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        rightApp = selected
+                        repository.savePackage(Side.RIGHT, selected.id)
+                    }
+                },
                 onClearShortcut = { shortcut ->
-                    if (shortcut == 1) shortcutOne = null else shortcutTwo = null
+                    val removed = when (shortcut) {
+                        1 -> shortcutOne.also { shortcutOne = null }
+                        2 -> shortcutTwo.also { shortcutTwo = null }
+                        3 -> shortcutThree.also { shortcutThree = null }
+                        else -> shortcutFour.also { shortcutFour = null }
+                    }
                     repository.clearShortcutApp(shortcut)
+                    if (shortcut <= 2 && removed?.id == leftApp?.id) {
+                        leftApp = shortcutOne ?: shortcutTwo
+                        leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
+                            ?: repository.clearPackage(Side.LEFT)
+                    } else if (shortcut > 2 && removed?.id == rightApp?.id) {
+                        rightApp = shortcutThree ?: shortcutFour
+                        rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
+                            ?: repository.clearPackage(Side.RIGHT)
+                    }
                 },
                 onOpenDrawer = { drawerOpen = true },
             )
@@ -580,15 +640,13 @@ private fun LauncherScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppSidebar(
-    leftApp: InstalledApp?,
-    rightApp: InstalledApp?,
     onSwapApps: () -> Unit,
-    onChooseApp: (Side) -> Unit,
-    onClearApp: (Side) -> Unit,
-    onOpenFullscreen: (InstalledApp) -> Unit,
     shortcutOne: InstalledApp?,
     shortcutTwo: InstalledApp?,
+    shortcutThree: InstalledApp?,
+    shortcutFour: InstalledApp?,
     onChooseShortcut: (Int) -> Unit,
+    onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
 ) {
@@ -613,35 +671,35 @@ private fun AppSidebar(
         }
         Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
-            app = leftApp,
-            accent = Color(0xFF38BDF8),
-            onChoose = { onChooseApp(Side.LEFT) },
-            onClear = { onClearApp(Side.LEFT) },
-            onOpenFullscreen = onOpenFullscreen,
-        )
-        Spacer(Modifier.height(12.dp))
-        SidebarAppSlot(
-            app = rightApp,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseApp(Side.RIGHT) },
-            onClear = { onClearApp(Side.RIGHT) },
-            onOpenFullscreen = onOpenFullscreen,
-        )
-        Spacer(Modifier.height(12.dp))
-        SidebarAppSlot(
             app = shortcutOne,
-            accent = Color(0xFFA78BFA),
+            accent = Color(0xFF38BDF8),
             onChoose = { onChooseShortcut(1) },
             onClear = { onClearShortcut(1) },
-            onOpenFullscreen = onOpenFullscreen,
+            onActivate = { onActivateShortcut(1, it) },
         )
         Spacer(Modifier.height(12.dp))
         SidebarAppSlot(
             app = shortcutTwo,
-            accent = Color(0xFF34D399),
+            accent = Color(0xFF38BDF8),
             onChoose = { onChooseShortcut(2) },
             onClear = { onClearShortcut(2) },
-            onOpenFullscreen = onOpenFullscreen,
+            onActivate = { onActivateShortcut(2, it) },
+        )
+        Spacer(Modifier.height(12.dp))
+        SidebarAppSlot(
+            app = shortcutThree,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(3) },
+            onClear = { onClearShortcut(3) },
+            onActivate = { onActivateShortcut(3, it) },
+        )
+        Spacer(Modifier.height(12.dp))
+        SidebarAppSlot(
+            app = shortcutFour,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(4) },
+            onClear = { onClearShortcut(4) },
+            onActivate = { onActivateShortcut(4, it) },
         )
         Spacer(Modifier.height(14.dp))
         Box(
@@ -753,7 +811,7 @@ private fun SidebarAppSlot(
     accent: Color,
     onChoose: () -> Unit,
     onClear: () -> Unit,
-    onOpenFullscreen: (InstalledApp) -> Unit,
+    onActivate: (InstalledApp) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -765,7 +823,7 @@ private fun SidebarAppSlot(
                     Modifier.clickable(onClick = onChoose)
                 } else {
                     Modifier.combinedClickable(
-                        onClick = { onOpenFullscreen(app) },
+                        onClick = { onActivate(app) },
                         onLongClick = onClear,
                     )
                 },
