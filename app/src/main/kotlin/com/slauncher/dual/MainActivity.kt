@@ -622,11 +622,6 @@ private fun AppSidebar(
             onOpenFullscreen = onOpenFullscreen,
         )
         Spacer(Modifier.height(14.dp))
-        SidebarVolumeControl(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(max = 180.dp),
-        )
         Box(
             modifier = Modifier
                 .size(34.dp)
@@ -637,6 +632,12 @@ private fun AppSidebar(
         ) {
             Text("▦", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(8.dp))
+        SidebarVolumeControl(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(max = 180.dp),
+        )
     }
 }
 
