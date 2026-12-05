@@ -685,22 +685,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(2) },
             onActivate = { onActivateShortcut(2, it) },
         )
-        Spacer(Modifier.height(12.dp))
-        SidebarAppSlot(
-            app = shortcutThree,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(3) },
-            onClear = { onClearShortcut(3) },
-            onActivate = { onActivateShortcut(3, it) },
-        )
-        Spacer(Modifier.height(12.dp))
-        SidebarAppSlot(
-            app = shortcutFour,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(4) },
-            onClear = { onClearShortcut(4) },
-            onActivate = { onActivateShortcut(4, it) },
-        )
         Spacer(Modifier.height(14.dp))
         Box(
             modifier = Modifier
@@ -717,6 +701,22 @@ private fun AppSidebar(
             modifier = Modifier
                 .weight(1f)
                 .heightIn(max = 180.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        SidebarAppSlot(
+            app = shortcutThree,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(3) },
+            onClear = { onClearShortcut(3) },
+            onActivate = { onActivateShortcut(3, it) },
+        )
+        Spacer(Modifier.height(12.dp))
+        SidebarAppSlot(
+            app = shortcutFour,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(4) },
+            onClear = { onClearShortcut(4) },
+            onActivate = { onActivateShortcut(4, it) },
         )
     }
 }
