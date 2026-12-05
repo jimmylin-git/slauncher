@@ -72,8 +72,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
 import rikka.shizuku.Shizuku
 
-private const val MIN_SPLIT = 0.25f
-private const val MAX_SPLIT = 0.75f
+private val SPLIT_STEPS = listOf(0.2f, 0.4f, 0.5f, 0.6f, 0.8f)
+private const val MIN_SPLIT = 0.2f
+private const val MAX_SPLIT = 0.8f
+
+private fun snapSplitFraction(value: Float): Float =
+    SPLIT_STEPS.minBy { kotlin.math.abs(it - value) }
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
@@ -372,7 +376,7 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        splitFraction = repository.splitFraction().coerceIn(MIN_SPLIT, MAX_SPLIT)
+        splitFraction = snapSplitFraction(repository.splitFraction())
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
     }
@@ -515,9 +519,11 @@ private fun LauncherScreen(
                                             ).coerceIn(MIN_SPLIT, MAX_SPLIT)
                                         },
                                         onDragEnd = {
+                                            splitFraction = snapSplitFraction(splitFraction)
                                             repository.saveSplitFraction(splitFraction)
                                         },
                                         onDragCancel = {
+                                            splitFraction = snapSplitFraction(splitFraction)
                                             repository.saveSplitFraction(splitFraction)
                                         },
                                     )
