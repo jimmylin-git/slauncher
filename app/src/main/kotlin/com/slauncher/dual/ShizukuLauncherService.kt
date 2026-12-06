@@ -90,13 +90,19 @@ class ShizukuLauncherService(
     }
 
     override fun recoverMirroredApps(unexpectedEscape: Boolean) {
-        val escapedPackages = resumedPackageOnDisplayZero()
+        val escapedTasks = resumedTasksOnDisplayZero()
         mirroredTargets.forEach { (displayId, target) ->
             if (!mirroredDisplays.containsKey(displayId)) return@forEach
             val packageName = target.substringBefore('/')
-            if (unexpectedEscape && packageName in escapedPackages) {
-                runCatching { forceStopPackage(packageName) }
-                mirroredTargets.remove(displayId)
+            val escapedTaskId = escapedTasks[packageName]
+            if (unexpectedEscape && escapedTaskId != null) {
+                val moved = runCatching {
+                    movePackageTaskToDisplay(target, escapedTaskId, displayId)
+                }.isSuccess
+                if (!moved) {
+                    runCatching { forceStopPackage(packageName) }
+                    mirroredTargets.remove(displayId)
+                }
             } else {
                 runCatching { launchPackageOnDisplay(target, displayId) }
             }
@@ -106,16 +112,16 @@ class ShizukuLauncherService(
     override fun hasEscapedMirroredApp(): Boolean {
         val result = runCommand("dumpsys", "activity", "activities")
         if (result.exitCode != 0) return false
-        val resumedPackages = resumedPackageOnDisplayZero(result.output)
+        val resumedPackages = resumedTasksOnDisplayZero(result.output).keys
         return mirroredTargets.values.any { target ->
             target.substringBefore('/') in resumedPackages
         }
     }
 
-    private fun resumedPackageOnDisplayZero(dump: String): Set<String> {
+    private fun resumedTasksOnDisplayZero(dump: String): Map<String, Int> {
         val displayHeader = Regex("""(?m)^\s*Display #\s*0\b""").find(dump)
             ?: Regex("""(?m)^\s*Display #0""").find(dump)
-            ?: return emptySet()
+            ?: return emptyMap()
         val nextDisplay = Regex("""(?m)^\s*Display #\s*\d+\b""")
             .find(dump, displayHeader.range.last + 1)
         val displayZero = dump.substring(
@@ -125,18 +131,55 @@ class ShizukuLauncherService(
         val resumedActivity = Regex(
             """(?m)^\s*mResumedActivity:.*?$""",
         ).find(displayZero)?.value.orEmpty()
-        return Regex("""([A-Za-z0-9_.]+)/[^\s}]+""")
-            .findAll(resumedActivity)
-            .map { it.groupValues[1] }
-            .toSet()
+        val packageMatch = Regex("""([A-Za-z0-9_.]+)/[^\s}]+""")
+            .find(resumedActivity)
+            ?: return emptyMap()
+        val taskMatch = Regex("""\bt(\d+)\b""").find(resumedActivity)
+            ?: return emptyMap()
+        return mapOf(packageMatch.groupValues[1] to taskMatch.groupValues[1].toInt())
     }
 
-    private fun resumedPackageOnDisplayZero(): Set<String> {
+    private fun resumedTasksOnDisplayZero(): Map<String, Int> {
         val result = runCommand("dumpsys", "activity", "activities")
         return if (result.exitCode == 0) {
-            resumedPackageOnDisplayZero(result.output)
+            resumedTasksOnDisplayZero(result.output)
         } else {
-            emptySet()
+            emptyMap()
+        }
+    }
+
+    private fun movePackageTaskToDisplay(
+        packageOrComponent: String,
+        taskId: Int,
+        displayId: Int,
+    ) {
+        val component = android.content.ComponentName.unflattenFromString(packageOrComponent)
+            ?: context.packageManager.getLaunchIntentForPackage(packageOrComponent)?.component
+            ?: error("找不到 $packageOrComponent 啟動入口")
+        val result = runCommand(
+            CMD,
+            "activity",
+            "start-activity",
+            "-W",
+            "--user",
+            Process.myUid().div(PER_USER_RANGE).toString(),
+            "--display",
+            displayId.toString(),
+            "--windowingMode",
+            WINDOWING_MODE_FULLSCREEN.toString(),
+            "--task",
+            taskId.toString(),
+            "-a",
+            Intent.ACTION_MAIN,
+            "-c",
+            Intent.CATEGORY_LAUNCHER,
+            "-n",
+            component.flattenToString(),
+            "-f",
+            "0x10200000",
+        )
+        check(result.exitCode == 0) {
+            result.output.ifBlank { "系統拒絕將 task 搬回 VirtualDisplay" }
         }
     }
 
