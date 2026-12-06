@@ -15,6 +15,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -348,6 +350,8 @@ private fun LauncherScreen(
     var refreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var sidebarVisible by remember { mutableStateOf(true) }
+    val dividerInteractionSource = remember { MutableInteractionSource() }
+    val dividerPressed by dividerInteractionSource.collectIsPressedAsState()
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -685,7 +689,15 @@ private fun LauncherScreen(
                             modifier = Modifier
                                 .width(12.dp)
                                 .fillMaxHeight()
-                                .background(Color(0x33000000))
+                                .clickable(
+                                    interactionSource = dividerInteractionSource,
+                                    indication = null,
+                                    onClick = {},
+                                )
+                                .background(
+                                    if (dividerPressed) Color(0x6638BDF8)
+                                    else Color(0x33000000),
+                                )
                                 .pointerInput(panesWidth) {
                                     detectHorizontalDragGestures(
                                         onHorizontalDrag = { change, dragAmount ->
@@ -709,7 +721,10 @@ private fun LauncherScreen(
                                     .width(3.dp)
                                     .height(72.dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(Color(0xFF94A3B8)),
+                                    .background(
+                                        if (dividerPressed) Color.White
+                                        else Color(0xFF94A3B8),
+                                    ),
                             )
                         }
                         androidx.compose.runtime.key(
