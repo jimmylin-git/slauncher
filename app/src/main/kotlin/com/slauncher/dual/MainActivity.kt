@@ -92,10 +92,14 @@ class MainActivity : ComponentActivity() {
     private var homeSettingsOpened = false
     private var bindingShizuku = false
     private var explicitFullscreen = false
+    private var recoverAfterExplicitFullscreen = false
     private var recoverAfterUnexpectedPause = false
     private val recoveryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recoverLauncher = Runnable {
-        if (!explicitFullscreen && !isFinishing) {
+        val escapedApp = runCatching {
+            privilegedService?.hasEscapedMirroredApp() == true
+        }.getOrDefault(false)
+        if (!explicitFullscreen && !isFinishing && escapedApp) {
             recoverAfterUnexpectedPause = true
             startActivity(
                 Intent(this, MainActivity::class.java)
@@ -172,12 +176,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        explicitFullscreen = false
         recoveryHandler.removeCallbacks(recoverLauncher)
-        if (recoverAfterUnexpectedPause) {
+        if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
             recoverAfterUnexpectedPause = false
+            recoverAfterExplicitFullscreen = false
             runCatching { privilegedService?.recoverMirroredApps() }
         }
+        explicitFullscreen = false
     }
 
     override fun onPause() {
@@ -216,6 +221,7 @@ class MainActivity : ComponentActivity() {
 
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             shizukuPermissionRequested = true
+            explicitFullscreen = true
             Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
             return
         }
@@ -236,6 +242,7 @@ class MainActivity : ComponentActivity() {
             bindShizukuService()
         } else if (!shizukuPermissionRequested) {
             shizukuPermissionRequested = true
+            explicitFullscreen = true
             Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
         }
     }
@@ -257,7 +264,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(6)
+            .version(7)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -265,10 +272,12 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppFullscreen(app: InstalledApp) {
         explicitFullscreen = true
+        recoverAfterExplicitFullscreen = true
         privilegedService?.let { service ->
             val result = runCatching { service.launchFullscreenApp(app.id) }
                 .getOrElse {
                     explicitFullscreen = false
+                    recoverAfterExplicitFullscreen = false
                     privilegedService = null
                     shizukuReady = false
                     "Shizuku 已斷線，請重新連線後再試"
@@ -278,12 +287,15 @@ class MainActivity : ComponentActivity() {
         }
         val intent = repository.getLaunchIntent(app)
         if (intent == null) {
+            explicitFullscreen = false
+            recoverAfterExplicitFullscreen = false
             showMessage("找不到 ${app.label} 啟動入口")
             return
         }
         runCatching { startActivity(intent) }
             .onFailure {
                 explicitFullscreen = false
+                recoverAfterExplicitFullscreen = false
                 showMessage("無法全螢幕開啟 ${app.label}")
             }
     }
@@ -510,8 +522,9 @@ private fun LauncherScreen(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF090D17),
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (sidebarVisible) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (sidebarVisible) {
                 AppSidebar(
                     shortcutOne = shortcutOne,
                     shortcutTwo = shortcutTwo,
@@ -565,28 +578,12 @@ private fun LauncherScreen(
                     },
                     onHideSidebar = { sidebarVisible = false },
                 )
-            }
-            Column(
+                }
+                Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .pointerInput(sidebarVisible) {
-                        if (!sidebarVisible) {
-                            var startedAtEdge = false
-                            detectHorizontalDragGestures(
-                                onDragStart = { offset ->
-                                    startedAtEdge = offset.x <= 28.dp.toPx()
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    if (startedAtEdge && dragAmount > 0) {
-                                        sidebarVisible = true
-                                        change.consume()
-                                    }
-                                },
-                            )
-                        }
-                    },
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 if (!shizukuReady) {
                     Box(
@@ -615,7 +612,10 @@ private fun LauncherScreen(
                             .weight(1f)
                             .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
                     ) {
-                        androidx.compose.runtime.key(leftApp?.id ?: "empty-left") {
+                        androidx.compose.runtime.key(
+                            leftApp?.id ?: "empty-left",
+                            shizukuService?.asBinder(),
+                        ) {
                             AppPane(
                                 title = "LEFT",
                                 accent = Color(0xFF38BDF8),
@@ -691,7 +691,10 @@ private fun LauncherScreen(
                                     .background(Color(0xFF94A3B8)),
                             )
                         }
-                        androidx.compose.runtime.key(rightApp?.id ?: "empty-right") {
+                        androidx.compose.runtime.key(
+                            rightApp?.id ?: "empty-right",
+                            shizukuService?.asBinder(),
+                        ) {
                             AppPane(
                                 title = "RIGHT",
                                 accent = Color(0xFFF97316),
@@ -705,6 +708,23 @@ private fun LauncherScreen(
                         }
                     }
                 }
+            }
+            }
+            if (!sidebarVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(28.dp)
+                        .fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, dragAmount ->
+                                if (dragAmount > 0) {
+                                    sidebarVisible = true
+                                    change.consume()
+                                }
+                            }
+                        },
+                )
             }
         }
     }

@@ -23,6 +23,8 @@ interface IShizukuLauncherService {
 
     void recoverMirroredApps();
 
+    boolean hasEscapedMirroredApp();
+
     void injectTap(int displayId, int x, int y);
 
     void injectSwipe(

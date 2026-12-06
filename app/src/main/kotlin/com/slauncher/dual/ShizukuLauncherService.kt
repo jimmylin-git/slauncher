@@ -9,6 +9,7 @@ import android.os.Process
 import android.view.Surface
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 class ShizukuLauncherService(
     private val context: Context,
@@ -16,6 +17,7 @@ class ShizukuLauncherService(
     private val mirroredDisplays = ConcurrentHashMap<Int, VirtualDisplay>()
     private val mirroredTargets = ConcurrentHashMap<Int, String>()
     private val shellContext = ShellContext(context)
+    private val commandReaders = Executors.newCachedThreadPool()
 
     override fun launchFullscreenApp(launchTarget: String): String =
         runCatching {
@@ -92,6 +94,28 @@ class ShizukuLauncherService(
             if (mirroredDisplays.containsKey(displayId)) {
                 runCatching { launchPackageOnDisplay(target, displayId) }
             }
+        }
+    }
+
+    override fun hasEscapedMirroredApp(): Boolean {
+        val result = runCommand("dumpsys", "activity", "activities")
+        if (result.exitCode != 0) return false
+        val dump = result.output
+        val displayHeader = Regex("""(?m)^\s*Display #\s*0\b""").find(dump)
+            ?: Regex("""(?m)^\s*Display #0""").find(dump)
+            ?: return false
+        val nextDisplay = Regex("""(?m)^\s*Display #\s*\d+\b""")
+            .find(dump, displayHeader.range.last + 1)
+        val displayZero = dump.substring(
+            displayHeader.range.first,
+            nextDisplay?.range?.first ?: dump.length,
+        )
+        val resumedActivity = Regex(
+            """(?m)^\s*mResumedActivity:.*?$""",
+        ).find(displayZero)?.value.orEmpty()
+        return mirroredTargets.values.any { target ->
+            val packageName = target.substringBefore('/')
+            resumedActivity.contains("$packageName/")
         }
     }
 
@@ -189,12 +213,18 @@ class ShizukuLauncherService(
         val process = ProcessBuilder(*command)
             .redirectErrorStream(true)
             .start()
+        val outputFuture = commandReaders.submit<String> {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
         val finished = process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         if (!finished) {
             process.destroyForcibly()
+            outputFuture.cancel(true)
             error("指令逾時：${command.joinToString(" ")}")
         }
-        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        val output = runCatching {
+            outputFuture.get(2, TimeUnit.SECONDS)
+        }.getOrDefault("")
         return CommandResult(
             exitCode = process.exitValue(),
             output = output,
@@ -205,6 +235,7 @@ class ShizukuLauncherService(
         mirroredDisplays.values.forEach(VirtualDisplay::release)
         mirroredDisplays.clear()
         mirroredTargets.clear()
+        commandReaders.shutdownNow()
         Process.killProcess(Process.myPid())
     }
 
