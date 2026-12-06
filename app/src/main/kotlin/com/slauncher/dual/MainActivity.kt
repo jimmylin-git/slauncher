@@ -365,10 +365,6 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        if (leftApp?.id == rightApp?.id && leftApp != null) {
-            rightApp = null
-            repository.clearPackage(Side.RIGHT)
-        }
         splitFraction = 0.6f
         repository.saveSplitFraction(splitFraction)
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
@@ -384,6 +380,12 @@ private fun LauncherScreen(
         if (shortcutThree == null && shortcutFour == null && shortcutSix == null && rightApp != null) {
             shortcutThree = rightApp
             repository.saveShortcutApp(3, rightApp!!.id)
+        }
+        if (leftApp?.id == rightApp?.id && leftApp != null) {
+            rightApp = listOf(shortcutThree, shortcutFour, shortcutSix)
+                .firstOrNull { it != null && it.id != leftApp?.id }
+            rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
+                ?: repository.clearPackage(Side.RIGHT)
         }
     }
 
@@ -421,12 +423,28 @@ private fun LauncherScreen(
                     val targetSide = if (leftShortcut) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
                     if (otherApp?.id == selected.id) {
-                        android.widget.Toast.makeText(
-                            uiContext,
-                            "左右框不能選同一個 App",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                        return@AppPicker
+                        val replacement = if (targetSide == Side.LEFT) {
+                            listOf(shortcutThree, shortcutFour, shortcutSix)
+                                .firstOrNull { it != null && it.id != selected.id }
+                        } else {
+                            listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
+                                .firstOrNull { it != null && it.id != selected.id }
+                        }
+                        if (replacement == null) {
+                            android.widget.Toast.makeText(
+                                uiContext,
+                                "另一側沒有可切換的 App，請先設定另一個 slot",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                            return@AppPicker
+                        }
+                        if (targetSide == Side.LEFT) {
+                            rightApp = replacement
+                            repository.savePackage(Side.RIGHT, replacement.id)
+                        } else {
+                            leftApp = replacement
+                            repository.savePackage(Side.LEFT, replacement.id)
+                        }
                     }
                     when (shortcut) {
                         1 -> shortcutOne = selected
@@ -454,12 +472,28 @@ private fun LauncherScreen(
                     leftApp?.id == selected.id
                 }
                 if (duplicated) {
-                    android.widget.Toast.makeText(
-                        uiContext,
-                        "左右框不能選同一個 App",
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                    return@AppPicker
+                    val replacement = if (side == Side.LEFT) {
+                        listOf(shortcutThree, shortcutFour, shortcutSix)
+                            .firstOrNull { it != null && it.id != selected.id }
+                    } else {
+                        listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
+                            .firstOrNull { it != null && it.id != selected.id }
+                    }
+                    if (replacement == null) {
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            "另一側沒有可切換的 App，請先設定另一個 slot",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return@AppPicker
+                    }
+                    if (side == Side.LEFT) {
+                        rightApp = replacement
+                        repository.savePackage(Side.RIGHT, replacement.id)
+                    } else {
+                        leftApp = replacement
+                        repository.savePackage(Side.LEFT, replacement.id)
+                    }
                 }
                 val previousPaneApp = if (side == Side.LEFT) leftApp else rightApp
                 when (side) {
@@ -536,21 +570,36 @@ private fun LauncherScreen(
                     onActivateShortcut = { shortcut, selected ->
                     if (shortcut in setOf(1, 2, 5, 6)) {
                         if (rightApp?.id == selected.id) {
+                            val replacement = listOf(shortcutThree, shortcutFour, shortcutSix)
+                                .firstOrNull { it != null && it.id != selected.id }
+                            if (replacement == null) {
+                                android.widget.Toast.makeText(
+                                    uiContext,
+                                    "右側沒有其他 App 可切換",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                                return@AppSidebar
+                            }
+                            rightApp = replacement
+                            repository.savePackage(Side.RIGHT, replacement.id)
+                        }
+                        leftApp = selected
+                        repository.savePackage(Side.LEFT, selected.id)
+                    } else if (leftApp?.id == selected.id) {
+                        val replacement = listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
+                            .firstOrNull { it != null && it.id != selected.id }
+                        if (replacement == null) {
                             android.widget.Toast.makeText(
                                 uiContext,
-                                "左右框不能選同一個 App",
+                                "左側沒有其他 App 可切換",
                                 android.widget.Toast.LENGTH_SHORT,
                             ).show()
-                        } else {
-                            leftApp = selected
-                            repository.savePackage(Side.LEFT, selected.id)
+                            return@AppSidebar
                         }
-                    } else if (leftApp?.id == selected.id) {
-                        android.widget.Toast.makeText(
-                            uiContext,
-                            "左右框不能選同一個 App",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
+                        leftApp = replacement
+                        repository.savePackage(Side.LEFT, replacement.id)
+                        rightApp = selected
+                        repository.savePackage(Side.RIGHT, selected.id)
                     } else {
                         rightApp = selected
                         repository.savePackage(Side.RIGHT, selected.id)
