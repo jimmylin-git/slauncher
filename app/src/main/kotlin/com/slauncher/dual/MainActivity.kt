@@ -69,8 +69,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
 import rikka.shizuku.Shizuku
 
-private val SPLIT_STEPS = listOf(0.35f, 0.4f, 0.6f, 0.65f, 0.7f)
-private const val MIN_SPLIT = 0.35f
+private val SPLIT_STEPS = listOf(0.3f, 0.4f, 0.6f, 0.7f)
+private const val MIN_SPLIT = 0.3f
 private const val MAX_SPLIT = 0.7f
 
 private fun snapSplitFraction(value: Float): Float =
