@@ -2,11 +2,8 @@ package com.slauncher.dual
 
 import android.content.Intent
 import android.app.role.RoleManager
-import android.content.BroadcastReceiver
 import android.content.ComponentName
-import android.content.Context
 import android.content.ServiceConnection
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.IBinder
@@ -28,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,7 +42,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,13 +62,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
-import androidx.core.content.ContextCompat
 import rikka.shizuku.Shizuku
 
 private val SPLIT_STEPS = listOf(0.2f, 0.4f, 0.5f, 0.6f, 0.8f)
@@ -347,6 +340,7 @@ private fun LauncherScreen(
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
     var splitFraction by remember { mutableFloatStateOf(0.6f) }
+    var refreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var sidebarVisible by remember { mutableStateOf(true) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
@@ -577,6 +571,7 @@ private fun LauncherScreen(
                         leftApp?.let(onOpenFullscreen)
                     },
                     onHideSidebar = { sidebarVisible = false },
+                    onRefreshPanes = { refreshToken++ },
                 )
                 }
                 Column(
@@ -615,6 +610,7 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             leftApp?.id ?: "empty-left",
                             shizukuService?.asBinder(),
+                            refreshToken,
                         ) {
                             AppPane(
                                 title = "LEFT",
@@ -632,7 +628,7 @@ private fun LauncherScreen(
                                 .background(Color(0x33000000))
                                 .pointerInput(leftApp, rightApp) {
                                     detectTapGestures(
-                                        onDoubleTap = {
+                                        onLongPress = {
                                             val previousLeft = leftApp
                                             val previousShortcutOne = shortcutOne
                                             val previousShortcutTwo = shortcutTwo
@@ -642,6 +638,8 @@ private fun LauncherScreen(
                                             shortcutTwo = shortcutFour
                                             shortcutThree = previousShortcutOne
                                             shortcutFour = previousShortcutTwo
+                                            splitFraction = snapSplitFraction(1f - splitFraction)
+                                            repository.saveSplitFraction(splitFraction)
                                             leftApp?.let {
                                                 repository.savePackage(Side.LEFT, it.id)
                                             } ?: repository.clearPackage(Side.LEFT)
@@ -694,6 +692,7 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
+                            refreshToken,
                         ) {
                             AppPane(
                                 title = "RIGHT",
@@ -743,6 +742,7 @@ private fun AppSidebar(
     onOpenDrawer: () -> Unit,
     onOpenLeftFullscreen: () -> Unit,
     onHideSidebar: () -> Unit,
+    onRefreshPanes: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -780,11 +780,16 @@ private fun AppSidebar(
             onActivate = { onActivateShortcut(2, it) },
         )
         Spacer(Modifier.height(14.dp))
-        SidebarVolumeControl(
+        Box(
             modifier = Modifier
-                .weight(1f)
-                .heightIn(max = 180.dp),
-        )
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF1E293B))
+                .clickable(onClick = onRefreshPanes),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("↻", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
             app = shortcutThree,
@@ -818,127 +823,6 @@ private fun AppSidebar(
                     .size(8.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(Color.White),
-            )
-        }
-    }
-}
-
-private const val VOLUME_PREFERENCES = "launcher_volume"
-private const val PREVIOUS_MEDIA_VOLUME = "previous_media_volume"
-
-@Composable
-private fun SidebarVolumeControl(modifier: Modifier = Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val audioManager = remember(context) {
-        context.getSystemService(android.media.AudioManager::class.java)
-    }
-    var volume by remember {
-        mutableIntStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
-    }
-    val volumePreferences = remember(context) {
-        context.getSharedPreferences(VOLUME_PREFERENCES, Context.MODE_PRIVATE)
-    }
-    var previousVolume by remember {
-        mutableIntStateOf(
-            volumePreferences.getInt(
-                PREVIOUS_MEDIA_VOLUME,
-                volume.coerceAtLeast(1),
-            ),
-        )
-    }
-    val maxVolume = remember {
-        audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            .coerceAtLeast(1)
-    }
-
-    fun setVolume(next: Int) {
-        volume = next.coerceIn(0, maxVolume)
-        audioManager.setStreamVolume(
-            android.media.AudioManager.STREAM_MUSIC,
-            volume,
-            0,
-        )
-        if (volume > 0) {
-            previousVolume = volume
-            volumePreferences.edit().putInt(PREVIOUS_MEDIA_VOLUME, previousVolume).apply()
-        }
-    }
-
-    DisposableEffect(context, audioManager) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: android.content.Intent?) {
-                val current = audioManager.getStreamVolume(
-                    android.media.AudioManager.STREAM_MUSIC,
-                )
-                volume = current
-                if (current > 0) {
-                    previousVolume = current
-                    volumePreferences.edit().putInt(PREVIOUS_MEDIA_VOLUME, current).apply()
-                }
-            }
-        }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        onDispose {
-            context.unregisterReceiver(receiver)
-        }
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(20.dp)
-                .weight(1f)
-                .clip(RoundedCornerShape(13.dp))
-                .background(Color(0xFF1E293B))
-                .pointerInput(maxVolume) {
-                    detectTapGestures { offset ->
-                        setVolume(((1f - offset.y / size.height) * maxVolume).toInt())
-                    }
-                }
-                .pointerInput(maxVolume) {
-                    detectVerticalDragGestures { change, _ ->
-                        setVolume(((1f - change.position.y / size.height) * maxVolume).toInt())
-                    }
-                },
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(volume.toFloat() / maxVolume)
-                    .background(
-                        if (volume == 0) Color(0xFF64748B) else Color(0xFF38BDF8),
-                        RoundedCornerShape(13.dp),
-                    ),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (volume == 0) Color(0xFFEF4444) else Color(0xFF1E293B))
-                .clickable {
-                    if (volume == 0) setVolume(previousVolume) else {
-                        previousVolume = volume.coerceAtLeast(1)
-                        setVolume(0)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = if (volume == 0) "M" else "♪",
-                color = Color.White,
-                fontSize = if (volume == 0) 12.sp else 16.sp,
-                fontWeight = FontWeight.Black,
             )
         }
     }
