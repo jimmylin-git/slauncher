@@ -420,27 +420,10 @@ private fun LauncherScreen(
                     val leftShortcut = shortcut in setOf(1, 2, 5, 6)
                     val targetSide = if (leftShortcut) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
-                    val peerApp = when (shortcut) {
-                        1, 2, 5, 6 -> if (leftShortcut) {
-                            listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
-                                .firstOrNull { it?.id == selected.id }
-                        } else null
-                        else -> {
-                            if (shortcut == 3) shortcutFour else shortcutThree
-                        }
-                    }
                     if (otherApp?.id == selected.id) {
                         android.widget.Toast.makeText(
                             uiContext,
                             "左右框不能選同一個 App",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                        return@AppPicker
-                    }
-                    if (peerApp?.id == selected.id) {
-                        android.widget.Toast.makeText(
-                            uiContext,
-                            "這一側已經有相同 App",
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                         return@AppPicker
