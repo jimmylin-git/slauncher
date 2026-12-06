@@ -610,7 +610,6 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             leftApp?.id ?: "empty-left",
                             shizukuService?.asBinder(),
-                            refreshToken,
                         ) {
                             AppPane(
                                 title = "LEFT",
@@ -619,6 +618,7 @@ private fun LauncherScreen(
                                 modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
                                 onClick = { selectingSide = Side.LEFT },
                                 shizukuService = shizukuService,
+                                refreshToken = refreshToken,
                             )
                         }
                         Box(
@@ -692,7 +692,6 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
-                            refreshToken,
                         ) {
                             AppPane(
                                 title = "RIGHT",
@@ -703,6 +702,7 @@ private fun LauncherScreen(
                                 ),
                                 onClick = { selectingSide = Side.RIGHT },
                                 shizukuService = shizukuService,
+                                refreshToken = refreshToken,
                             )
                         }
                     }
@@ -870,6 +870,7 @@ private fun AppPane(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     shizukuService: IShizukuLauncherService?,
+    refreshToken: Int,
 ) {
     val mirroredApp = app?.takeIf { shizukuService != null }
     val mirrored = mirroredApp != null
@@ -893,6 +894,7 @@ private fun AppPane(
                 app = mirroredApp!!,
                 service = shizukuService!!,
                 modifier = Modifier.fillMaxSize(),
+                refreshToken = refreshToken,
             )
         } else {
             Column(
@@ -1001,6 +1003,7 @@ private fun MirroredAppSurface(
     app: InstalledApp,
     service: IShizukuLauncherService,
     modifier: Modifier = Modifier,
+    refreshToken: Int,
 ) {
     var message by remember(app.packageName, service) { mutableStateOf("正在建立 App 畫面…") }
     androidx.compose.ui.viewinterop.AndroidView(
@@ -1023,7 +1026,26 @@ private fun MirroredAppSurface(
             var startPending = false
             val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
             var resizeTask: java.util.concurrent.ScheduledFuture<*>? = null
-            surfaceView.tag = Runnable {
+            val handle = MirrorRefreshHandle()
+            handle.refresh = {
+                if (displayId >= 0 && surfaceView.holder.surface.isValid) {
+                    worker.execute {
+                        runCatching {
+                            service.resizeMirroredApp(
+                                displayId,
+                                surfaceView.width,
+                                surfaceView.height,
+                                context.resources.displayMetrics.densityDpi,
+                            )
+                            service.setMirroredSurface(
+                                displayId,
+                                surfaceView.holder.surface,
+                            )
+                        }
+                    }
+                }
+            }
+            handle.release = Runnable {
                 surfaceGeneration++
                 resizeTask?.cancel(false)
                 val releasedDisplayId = displayId
@@ -1033,6 +1055,7 @@ private fun MirroredAppSurface(
                 }
                 worker.shutdownNow()
             }
+            surfaceView.tag = handle
 
             fun startMirror(
                 holder: android.view.SurfaceHolder,
@@ -1181,9 +1204,15 @@ private fun MirroredAppSurface(
             }
             surfaceView
         },
-        update = { _ -> },
+        update = { view ->
+            val handle = view.tag as? MirrorRefreshHandle ?: return@AndroidView
+            if (handle.refreshToken != refreshToken) {
+                handle.refreshToken = refreshToken
+                handle.refresh?.invoke()
+            }
+        },
         onRelease = { view ->
-            (view.tag as? Runnable)?.run()
+            (view.tag as? MirrorRefreshHandle)?.release?.run()
         },
     )
     Text(
@@ -1192,6 +1221,12 @@ private fun MirroredAppSurface(
         fontSize = 10.sp,
         modifier = Modifier.padding(8.dp),
     )
+}
+
+private class MirrorRefreshHandle {
+    var refreshToken: Int = Int.MIN_VALUE
+    var refresh: (() -> Unit)? = null
+    var release: Runnable? = null
 }
 
 @Composable
