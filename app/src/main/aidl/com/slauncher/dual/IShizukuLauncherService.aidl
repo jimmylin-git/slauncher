@@ -44,5 +44,13 @@ interface IShizukuLauncherService {
         int durationMs
     );
 
+    void injectTouchSnapshot(
+        int displayId,
+        int action,
+        in int[] pointerIds,
+        in int[] x,
+        in int[] y
+    );
+
     void destroy();
 }

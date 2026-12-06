@@ -264,7 +264,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(11)
+            .version(12)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -1066,10 +1066,6 @@ private fun MirroredAppSurface(
                 isClickable = true
             }
             var displayId = -1
-            var downX = 0
-            var downY = 0
-            var downTime = 0L
-            var downEventStarted = false
             var surfaceGeneration = 0
             var startPending = false
             val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
@@ -1208,42 +1204,26 @@ private fun MirroredAppSurface(
 
             surfaceView.setOnTouchListener { _, event ->
                 if (displayId < 0) return@setOnTouchListener true
-                when (event.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        downX = event.x.toInt()
-                        downY = event.y.toInt()
-                        downTime = android.os.SystemClock.uptimeMillis()
-                        downEventStarted = true
+                val pointerCount = event.pointerCount.coerceAtMost(5)
+                val pointerIds = IntArray(pointerCount) { event.getPointerId(it) }
+                val xs = IntArray(pointerCount) { event.getX(it).toInt() }
+                val ys = IntArray(pointerCount) { event.getY(it).toInt() }
+                val action = event.action
+                worker.execute {
+                    runCatching {
+                        service.injectTouchSnapshot(
+                            displayId,
+                            action,
+                            pointerIds,
+                            xs,
+                            ys,
+                        )
                     }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        if (!downEventStarted) return@setOnTouchListener true
-                        val upX = event.x.toInt()
-                        val upY = event.y.toInt()
-                        val duration = (
-                            android.os.SystemClock.uptimeMillis() - downTime
-                        ).coerceIn(1L, 2_000L).toInt()
-                        val distance = kotlin.math.abs(upX - downX) +
-                            kotlin.math.abs(upY - downY)
-                        worker.execute {
-                            runCatching {
-                                if (distance < 24) {
-                                    service.injectTap(displayId, upX, upY)
-                                } else {
-                                    service.injectSwipe(
-                                        displayId,
-                                        downX,
-                                        downY,
-                                        upX,
-                                        upY,
-                                        duration,
-                                    )
-                                }
-                            }
-                        }
-                        surfaceView.performClick()
-                        downEventStarted = false
-                    }
-                    android.view.MotionEvent.ACTION_CANCEL -> downEventStarted = false
+                }
+                if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                    event.actionMasked == android.view.MotionEvent.ACTION_CANCEL
+                ) {
+                    surfaceView.performClick()
                 }
                 true
             }
