@@ -61,7 +61,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.core.view.WindowInsetsCompat
@@ -687,25 +686,6 @@ private fun LauncherScreen(
                                 .width(12.dp)
                                 .fillMaxHeight()
                                 .background(Color(0x33000000))
-                                .pointerInput(leftApp, rightApp) {
-                                    detectTapGestures(
-                                        onDoubleTap = {
-                                            val previousLeft = leftApp
-                                            val previousShortcutOne = shortcutOne
-                                            val previousShortcutTwo = shortcutTwo
-                                            val previousShortcutFive = shortcutFive
-                                            leftApp = rightApp
-                                            rightApp = previousLeft
-                                            shortcutOne = shortcutThree
-                                            shortcutTwo = shortcutFour
-                                            shortcutFive = shortcutSix
-                                            shortcutThree = previousShortcutOne
-                                            shortcutFour = previousShortcutTwo
-                                            shortcutSix = previousShortcutFive
-                                            splitFraction = snapSplitFraction(1f - splitFraction)
-                                        },
-                                    )
-                                }
                                 .pointerInput(panesWidth) {
                                     detectHorizontalDragGestures(
                                         onHorizontalDrag = { change, dragAmount ->
