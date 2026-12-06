@@ -171,9 +171,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         recoveryHandler.removeCallbacks(recoverLauncher)
         if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
+            val unexpectedEscape = recoverAfterUnexpectedPause
             recoverAfterUnexpectedPause = false
             recoverAfterExplicitFullscreen = false
-            runCatching { privilegedService?.recoverMirroredApps() }
+            runCatching {
+                privilegedService?.recoverMirroredApps(unexpectedEscape)
+            }
+            if (unexpectedEscape) {
+                showMessage("App 不支援目前小框，已停止；放大框後按 Refresh")
+            }
         }
         explicitFullscreen = false
     }
@@ -257,7 +263,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(7)
+            .version(8)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -610,6 +616,7 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             leftApp?.id ?: "empty-left",
                             shizukuService?.asBinder(),
+                            refreshToken,
                         ) {
                             AppPane(
                                 title = "LEFT",
@@ -628,7 +635,7 @@ private fun LauncherScreen(
                                 .background(Color(0x33000000))
                                 .pointerInput(leftApp, rightApp) {
                                     detectTapGestures(
-                                        onLongPress = {
+                                        onDoubleTap = {
                                             val previousLeft = leftApp
                                             val previousShortcutOne = shortcutOne
                                             val previousShortcutTwo = shortcutTwo
@@ -692,6 +699,7 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
+                            refreshToken,
                         ) {
                             AppPane(
                                 title = "RIGHT",
@@ -751,6 +759,7 @@ private fun AppSidebar(
             .background(Color(0xFF0C1320))
             .padding(horizontal = 2.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly,
     ) {
         Box(
             modifier = Modifier
@@ -763,7 +772,6 @@ private fun AppSidebar(
         ) {
             Text("‹", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
             app = shortcutOne,
             accent = Color(0xFF38BDF8),
@@ -771,7 +779,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(1) },
             onActivate = { onActivateShortcut(1, it) },
         )
-        Spacer(Modifier.height(12.dp))
         SidebarAppSlot(
             app = shortcutTwo,
             accent = Color(0xFF38BDF8),
@@ -779,7 +786,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(2) },
             onActivate = { onActivateShortcut(2, it) },
         )
-        Spacer(Modifier.height(14.dp))
         Box(
             modifier = Modifier
                 .size(32.dp)
@@ -790,7 +796,6 @@ private fun AppSidebar(
         ) {
             Text("↻", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(14.dp))
         SidebarAppSlot(
             app = shortcutThree,
             accent = Color(0xFFF97316),
@@ -798,7 +803,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(3) },
             onActivate = { onActivateShortcut(3, it) },
         )
-        Spacer(Modifier.height(12.dp))
         SidebarAppSlot(
             app = shortcutFour,
             accent = Color(0xFFF97316),
@@ -806,7 +810,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(4) },
             onActivate = { onActivateShortcut(4, it) },
         )
-        Spacer(Modifier.height(14.dp))
         Box(
             modifier = Modifier
                 .size(28.dp)

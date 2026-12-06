@@ -21,7 +21,7 @@ interface IShizukuLauncherService {
 
     void detachMirroredSurface(int displayId);
 
-    void recoverMirroredApps();
+    void recoverMirroredApps(boolean unexpectedEscape);
 
     boolean hasEscapedMirroredApp();
 

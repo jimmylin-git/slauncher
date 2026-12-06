@@ -89,9 +89,15 @@ class ShizukuLauncherService(
         mirroredDisplays[displayId]?.setSurface(null)
     }
 
-    override fun recoverMirroredApps() {
+    override fun recoverMirroredApps(unexpectedEscape: Boolean) {
+        val escapedPackages = resumedPackageOnDisplayZero()
         mirroredTargets.forEach { (displayId, target) ->
-            if (mirroredDisplays.containsKey(displayId)) {
+            if (!mirroredDisplays.containsKey(displayId)) return@forEach
+            val packageName = target.substringBefore('/')
+            if (unexpectedEscape && packageName in escapedPackages) {
+                runCatching { forceStopPackage(packageName) }
+                mirroredTargets.remove(displayId)
+            } else {
                 runCatching { launchPackageOnDisplay(target, displayId) }
             }
         }
@@ -100,10 +106,16 @@ class ShizukuLauncherService(
     override fun hasEscapedMirroredApp(): Boolean {
         val result = runCommand("dumpsys", "activity", "activities")
         if (result.exitCode != 0) return false
-        val dump = result.output
+        val resumedPackages = resumedPackageOnDisplayZero(result.output)
+        return mirroredTargets.values.any { target ->
+            target.substringBefore('/') in resumedPackages
+        }
+    }
+
+    private fun resumedPackageOnDisplayZero(dump: String): Set<String> {
         val displayHeader = Regex("""(?m)^\s*Display #\s*0\b""").find(dump)
             ?: Regex("""(?m)^\s*Display #0""").find(dump)
-            ?: return false
+            ?: return emptySet()
         val nextDisplay = Regex("""(?m)^\s*Display #\s*\d+\b""")
             .find(dump, displayHeader.range.last + 1)
         val displayZero = dump.substring(
@@ -113,10 +125,23 @@ class ShizukuLauncherService(
         val resumedActivity = Regex(
             """(?m)^\s*mResumedActivity:.*?$""",
         ).find(displayZero)?.value.orEmpty()
-        return mirroredTargets.values.any { target ->
-            val packageName = target.substringBefore('/')
-            resumedActivity.contains("$packageName/")
+        return Regex("""([A-Za-z0-9_.]+)/[^\s}]+""")
+            .findAll(resumedActivity)
+            .map { it.groupValues[1] }
+            .toSet()
+    }
+
+    private fun resumedPackageOnDisplayZero(): Set<String> {
+        val result = runCommand("dumpsys", "activity", "activities")
+        return if (result.exitCode == 0) {
+            resumedPackageOnDisplayZero(result.output)
+        } else {
+            emptySet()
         }
+    }
+
+    private fun forceStopPackage(packageName: String) {
+        runCommand(CMD, "activity", "force-stop", "--user", "current", packageName)
     }
 
     override fun injectTap(displayId: Int, x: Int, y: Int) {
