@@ -369,7 +369,8 @@ private fun LauncherScreen(
             rightApp = null
             repository.clearPackage(Side.RIGHT)
         }
-        splitFraction = snapSplitFraction(repository.splitFraction())
+        splitFraction = 0.6f
+        repository.saveSplitFraction(splitFraction)
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
         shortcutThree = apps.firstOrNull { it.id == repository.shortcutApp(3) }
@@ -660,32 +661,16 @@ private fun LauncherScreen(
                                             val previousLeft = leftApp
                                             val previousShortcutOne = shortcutOne
                                             val previousShortcutTwo = shortcutTwo
+                                            val previousShortcutFive = shortcutFive
                                             leftApp = rightApp
                                             rightApp = previousLeft
                                             shortcutOne = shortcutThree
                                             shortcutTwo = shortcutFour
+                                            shortcutFive = shortcutSix
                                             shortcutThree = previousShortcutOne
                                             shortcutFour = previousShortcutTwo
+                                            shortcutSix = previousShortcutFive
                                             splitFraction = snapSplitFraction(1f - splitFraction)
-                                            repository.saveSplitFraction(splitFraction)
-                                            leftApp?.let {
-                                                repository.savePackage(Side.LEFT, it.id)
-                                            } ?: repository.clearPackage(Side.LEFT)
-                                            rightApp?.let {
-                                                repository.savePackage(Side.RIGHT, it.id)
-                                            } ?: repository.clearPackage(Side.RIGHT)
-                                            shortcutOne?.let {
-                                                repository.saveShortcutApp(1, it.id)
-                                            } ?: repository.clearShortcutApp(1)
-                                            shortcutTwo?.let {
-                                                repository.saveShortcutApp(2, it.id)
-                                            } ?: repository.clearShortcutApp(2)
-                                            shortcutThree?.let {
-                                                repository.saveShortcutApp(3, it.id)
-                                            } ?: repository.clearShortcutApp(3)
-                                            shortcutFour?.let {
-                                                repository.saveShortcutApp(4, it.id)
-                                            } ?: repository.clearShortcutApp(4)
                                         },
                                     )
                                 }
@@ -699,11 +684,9 @@ private fun LauncherScreen(
                                         },
                                         onDragEnd = {
                                             splitFraction = snapSplitFraction(splitFraction)
-                                            repository.saveSplitFraction(splitFraction)
                                         },
                                         onDragCancel = {
                                             splitFraction = snapSplitFraction(splitFraction)
-                                            repository.saveSplitFraction(splitFraction)
                                         },
                                     )
                                 },
