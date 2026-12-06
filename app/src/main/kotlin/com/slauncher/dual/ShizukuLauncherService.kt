@@ -38,6 +38,16 @@ class ShizukuLauncherService(
     ): Int {
         require(outputSurface.isValid) { "Surface 尚未就緒" }
         require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
+        mirroredTargets.entries
+            .firstOrNull { it.value == packageName }
+            ?.key
+            ?.takeIf { mirroredDisplays.containsKey(it) }
+            ?.let { existingDisplayId ->
+                resizeMirroredApp(existingDisplayId, width, height, density)
+                setMirroredSurface(existingDisplayId, outputSurface)
+                return existingDisplayId
+            }
+
         val displayManager = createShellDisplayManager()
         val virtualDisplay = displayManager.createVirtualDisplay(
             "slauncher-$packageName",
@@ -90,6 +100,21 @@ class ShizukuLauncherService(
             ?: error("Virtual Display $displayId 已關閉")
     }
 
+    override fun restartMirroredApp(
+        displayId: Int,
+        outputSurface: Surface,
+        width: Int,
+        height: Int,
+        density: Int,
+    ): Int {
+        val target = mirroredTargets[displayId]
+            ?: error("Virtual Display $displayId 的 App 已不存在")
+        mirroredDisplays.remove(displayId)?.release()
+        mirroredTargets.remove(displayId)
+        displaySizes.remove(displayId)
+        return startMirroredApp(outputSurface, target, width, height, density)
+    }
+
     override fun detachMirroredSurface(displayId: Int) {
         mirroredDisplays[displayId]?.setSurface(null)
     }
@@ -106,20 +131,13 @@ class ShizukuLauncherService(
                 }.isSuccess
                 if (!moved) {
                     if (unexpectedEscape) {
-                        runCatching { forceStopPackage(packageName) }
-                        mirroredTargets.remove(displayId)
-                    } else {
-                        runCatching { launchPackageOnDisplay(target, displayId) }
+                        mirroredTargets[displayId] = target
                     }
                 }
                 displaySizes[displayId]?.let {
                     runCatching {
                         resizeMirroredApp(displayId, it.width, it.height, it.density)
                     }
-                }
-            } else {
-                if (!unexpectedEscape) {
-                    runCatching { launchPackageOnDisplay(target, displayId) }
                 }
             }
         }
@@ -213,10 +231,6 @@ class ShizukuLauncherService(
             }
         }
         launchPackageOnDisplay(target, displayId)
-    }
-
-    private fun forceStopPackage(packageName: String) {
-        runCommand(CMD, "activity", "force-stop", "--user", "current", packageName)
     }
 
     override fun injectTap(displayId: Int, x: Int, y: Int) {

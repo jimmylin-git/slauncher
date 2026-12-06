@@ -264,7 +264,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(10)
+            .version(11)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -673,7 +673,6 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             leftApp?.id ?: "empty-left",
                             shizukuService?.asBinder(),
-                            refreshToken,
                         ) {
                             AppPane(
                                 title = "LEFT",
@@ -730,7 +729,6 @@ private fun LauncherScreen(
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
-                            refreshToken,
                         ) {
                             AppPane(
                                 title = "RIGHT",
@@ -1081,16 +1079,14 @@ private fun MirroredAppSurface(
                 if (displayId >= 0 && surfaceView.holder.surface.isValid) {
                     worker.execute {
                         runCatching {
-                            service.resizeMirroredApp(
+                            val newDisplayId = service.restartMirroredApp(
                                 displayId,
+                                surfaceView.holder.surface,
                                 surfaceView.width,
                                 surfaceView.height,
                                 context.resources.displayMetrics.densityDpi,
                             )
-                            service.setMirroredSurface(
-                                displayId,
-                                surfaceView.holder.surface,
-                            )
+                            displayId = newDisplayId
                         }
                     }
                 }
@@ -1098,11 +1094,10 @@ private fun MirroredAppSurface(
             handle.release = Runnable {
                 surfaceGeneration++
                 resizeTask?.cancel(false)
-                val releasedDisplayId = displayId
-                displayId = -1
-                if (releasedDisplayId >= 0) {
-                    runCatching { service.releaseMirroredApp(releasedDisplayId) }
+                if (displayId >= 0) {
+                    runCatching { service.detachMirroredSurface(displayId) }
                 }
+                displayId = -1
                 worker.shutdownNow()
             }
             surfaceView.tag = handle

@@ -17,6 +17,14 @@ interface IShizukuLauncherService {
 
     void resizeMirroredApp(int displayId, int width, int height, int density);
 
+    int restartMirroredApp(
+        int displayId,
+        in Surface outputSurface,
+        int width,
+        int height,
+        int density
+    );
+
     void setMirroredSurface(int displayId, in Surface outputSurface);
 
     void detachMirroredSurface(int displayId);
