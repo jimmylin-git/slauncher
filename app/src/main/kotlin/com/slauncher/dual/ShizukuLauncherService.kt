@@ -16,6 +16,7 @@ class ShizukuLauncherService(
 ) : IShizukuLauncherService.Stub() {
     private val mirroredDisplays = ConcurrentHashMap<Int, VirtualDisplay>()
     private val mirroredTargets = ConcurrentHashMap<Int, String>()
+    private val displaySizes = ConcurrentHashMap<Int, DisplaySize>()
     private val shellContext = ShellContext(context)
     private val commandReaders = Executors.newCachedThreadPool()
 
@@ -51,13 +52,15 @@ class ShizukuLauncherService(
         val displayId = virtualDisplay.display.displayId
         mirroredDisplays[displayId] = virtualDisplay
         mirroredTargets[displayId] = packageName
+        displaySizes[displayId] = DisplaySize(width, height, density)
 
         runCatching {
-            launchPackageOnDisplay(packageName, displayId)
+            moveEscapedTaskOrLaunch(packageName, displayId)
         }.onFailure {
             virtualDisplay.release()
             mirroredDisplays.remove(displayId)
             mirroredTargets.remove(displayId)
+            displaySizes.remove(displayId)
             throw it
         }
         return displayId
@@ -66,6 +69,7 @@ class ShizukuLauncherService(
     override fun releaseMirroredApp(displayId: Int) {
         mirroredDisplays.remove(displayId)?.release()
         mirroredTargets.remove(displayId)
+        displaySizes.remove(displayId)
     }
 
     override fun resizeMirroredApp(
@@ -77,6 +81,7 @@ class ShizukuLauncherService(
         require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
         mirroredDisplays[displayId]?.resize(width, height, density)
             ?: error("Virtual Display $displayId 已關閉")
+        displaySizes[displayId] = DisplaySize(width, height, density)
     }
 
     override fun setMirroredSurface(displayId: Int, outputSurface: Surface) {
@@ -95,16 +100,27 @@ class ShizukuLauncherService(
             if (!mirroredDisplays.containsKey(displayId)) return@forEach
             val packageName = target.substringBefore('/')
             val escapedTaskId = escapedTasks[packageName]
-            if (unexpectedEscape && escapedTaskId != null) {
+            if (escapedTaskId != null) {
                 val moved = runCatching {
                     movePackageTaskToDisplay(target, escapedTaskId, displayId)
                 }.isSuccess
                 if (!moved) {
-                    runCatching { forceStopPackage(packageName) }
-                    mirroredTargets.remove(displayId)
+                    if (unexpectedEscape) {
+                        runCatching { forceStopPackage(packageName) }
+                        mirroredTargets.remove(displayId)
+                    } else {
+                        runCatching { launchPackageOnDisplay(target, displayId) }
+                    }
+                }
+                displaySizes[displayId]?.let {
+                    runCatching {
+                        resizeMirroredApp(displayId, it.width, it.height, it.density)
+                    }
                 }
             } else {
-                runCatching { launchPackageOnDisplay(target, displayId) }
+                if (!unexpectedEscape) {
+                    runCatching { launchPackageOnDisplay(target, displayId) }
+                }
             }
         }
     }
@@ -181,6 +197,22 @@ class ShizukuLauncherService(
         check(result.exitCode == 0) {
             result.output.ifBlank { "系統拒絕將 task 搬回 VirtualDisplay" }
         }
+    }
+
+    private fun moveEscapedTaskOrLaunch(target: String, displayId: Int) {
+        val packageName = target.substringBefore('/')
+        val escapedTaskId = resumedTasksOnDisplayZero()[packageName]
+        if (escapedTaskId != null) {
+            runCatching {
+                movePackageTaskToDisplay(target, escapedTaskId, displayId)
+            }.onSuccess {
+                displaySizes[displayId]?.let {
+                    resizeMirroredApp(displayId, it.width, it.height, it.density)
+                }
+                return
+            }
+        }
+        launchPackageOnDisplay(target, displayId)
     }
 
     private fun forceStopPackage(packageName: String) {
@@ -303,6 +335,7 @@ class ShizukuLauncherService(
         mirroredDisplays.values.forEach(VirtualDisplay::release)
         mirroredDisplays.clear()
         mirroredTargets.clear()
+        displaySizes.clear()
         commandReaders.shutdownNow()
         Process.killProcess(Process.myPid())
     }
@@ -310,6 +343,12 @@ class ShizukuLauncherService(
     private data class CommandResult(
         val exitCode: Int,
         val output: String,
+    )
+
+    private data class DisplaySize(
+        val width: Int,
+        val height: Int,
+        val density: Int,
     )
 
     companion object {

@@ -263,7 +263,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(9)
+            .version(10)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
