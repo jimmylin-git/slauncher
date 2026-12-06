@@ -77,6 +77,16 @@ class ShizukuLauncherService(
             ?: error("Virtual Display $displayId 已關閉")
     }
 
+    override fun setMirroredSurface(displayId: Int, outputSurface: Surface) {
+        require(outputSurface.isValid) { "Surface 尚未就緒" }
+        mirroredDisplays[displayId]?.setSurface(outputSurface)
+            ?: error("Virtual Display $displayId 已關閉")
+    }
+
+    override fun detachMirroredSurface(displayId: Int) {
+        mirroredDisplays[displayId]?.setSurface(null)
+    }
+
     override fun recoverMirroredApps() {
         mirroredTargets.forEach { (displayId, target) ->
             if (mirroredDisplays.containsKey(displayId)) {

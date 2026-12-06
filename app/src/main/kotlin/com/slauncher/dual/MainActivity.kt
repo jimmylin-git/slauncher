@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(5)
+            .version(6)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -1179,7 +1179,19 @@ private fun MirroredAppSurface(
             surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: android.view.SurfaceHolder) {
                     surfaceGeneration++
-                    displayId = -1
+                    if (displayId >= 0) {
+                        worker.execute {
+                            runCatching {
+                                service.setMirroredSurface(displayId, holder.surface)
+                            }.onFailure {
+                                displayId = -1
+                                surfaceView.post {
+                                    startMirror(holder, surfaceView.width, surfaceView.height)
+                                }
+                            }
+                        }
+                        return
+                    }
                     startMirror(holder, surfaceView.width, surfaceView.height)
                 }
 
@@ -1203,6 +1215,7 @@ private fun MirroredAppSurface(
                                     height,
                                     context.resources.displayMetrics.densityDpi,
                                 )
+                                service.setMirroredSurface(displayId, holder.surface)
                             }
                         },
                         180L,
@@ -1213,11 +1226,9 @@ private fun MirroredAppSurface(
                 override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
                     surfaceGeneration++
                     resizeTask?.cancel(false)
-                    val releasedDisplayId = displayId
-                    displayId = -1
-                    if (releasedDisplayId >= 0) {
+                    if (displayId >= 0) {
                         worker.execute {
-                            runCatching { service.releaseMirroredApp(releasedDisplayId) }
+                            runCatching { service.detachMirroredSurface(displayId) }
                         }
                     }
                 }

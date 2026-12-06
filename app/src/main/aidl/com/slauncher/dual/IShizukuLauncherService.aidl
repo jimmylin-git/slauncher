@@ -17,6 +17,10 @@ interface IShizukuLauncherService {
 
     void resizeMirroredApp(int displayId, int width, int height, int density);
 
+    void setMirroredSurface(int displayId, in Surface outputSurface);
+
+    void detachMirroredSurface(int displayId);
+
     void recoverMirroredApps();
 
     void injectTap(int displayId, int x, int y);
