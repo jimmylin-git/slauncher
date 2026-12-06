@@ -17,6 +17,8 @@ interface IShizukuLauncherService {
 
     void resizeMirroredApp(int displayId, int width, int height, int density);
 
+    void recoverMirroredApps();
+
     void injectTap(int displayId, int x, int y);
 
     void injectSwipe(

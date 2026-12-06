@@ -14,6 +14,7 @@ class ShizukuLauncherService(
     private val context: Context,
 ) : IShizukuLauncherService.Stub() {
     private val mirroredDisplays = ConcurrentHashMap<Int, VirtualDisplay>()
+    private val mirroredTargets = ConcurrentHashMap<Int, String>()
     private val shellContext = ShellContext(context)
 
     override fun launchFullscreenApp(launchTarget: String): String =
@@ -47,12 +48,14 @@ class ShizukuLauncherService(
         ) ?: error("車機拒絕建立 virtual display")
         val displayId = virtualDisplay.display.displayId
         mirroredDisplays[displayId] = virtualDisplay
+        mirroredTargets[displayId] = packageName
 
         runCatching {
             launchPackageOnDisplay(packageName, displayId)
         }.onFailure {
             virtualDisplay.release()
             mirroredDisplays.remove(displayId)
+            mirroredTargets.remove(displayId)
             throw it
         }
         return displayId
@@ -60,6 +63,7 @@ class ShizukuLauncherService(
 
     override fun releaseMirroredApp(displayId: Int) {
         mirroredDisplays.remove(displayId)?.release()
+        mirroredTargets.remove(displayId)
     }
 
     override fun resizeMirroredApp(
@@ -71,6 +75,14 @@ class ShizukuLauncherService(
         require(width > 0 && height > 0 && density > 0) { "無效的 mirror 尺寸" }
         mirroredDisplays[displayId]?.resize(width, height, density)
             ?: error("Virtual Display $displayId 已關閉")
+    }
+
+    override fun recoverMirroredApps() {
+        mirroredTargets.forEach { (displayId, target) ->
+            if (mirroredDisplays.containsKey(displayId)) {
+                runCatching { launchPackageOnDisplay(target, displayId) }
+            }
+        }
     }
 
     override fun injectTap(displayId: Int, x: Int, y: Int) {
@@ -182,6 +194,7 @@ class ShizukuLauncherService(
     override fun destroy() {
         mirroredDisplays.values.forEach(VirtualDisplay::release)
         mirroredDisplays.clear()
+        mirroredTargets.clear()
         Process.killProcess(Process.myPid())
     }
 

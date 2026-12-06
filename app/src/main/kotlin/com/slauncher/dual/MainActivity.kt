@@ -91,6 +91,18 @@ class MainActivity : ComponentActivity() {
     private var shizukuLaunchAttempted = false
     private var homeSettingsOpened = false
     private var bindingShizuku = false
+    private var explicitFullscreen = false
+    private var recoverAfterUnexpectedPause = false
+    private val recoveryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recoverLauncher = Runnable {
+        if (!explicitFullscreen && !isFinishing) {
+            recoverAfterUnexpectedPause = true
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+        }
+    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -158,6 +170,23 @@ class MainActivity : ComponentActivity() {
         autoConnectShizuku()
     }
 
+    override fun onResume() {
+        super.onResume()
+        explicitFullscreen = false
+        recoveryHandler.removeCallbacks(recoverLauncher)
+        if (recoverAfterUnexpectedPause) {
+            recoverAfterUnexpectedPause = false
+            runCatching { privilegedService?.recoverMirroredApps() }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!explicitFullscreen) {
+            recoveryHandler.postDelayed(recoverLauncher, 350L)
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
@@ -167,6 +196,7 @@ class MainActivity : ComponentActivity() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
+        recoveryHandler.removeCallbacks(recoverLauncher)
         runCatching {
             if (privilegedService != null || bindingShizuku) {
                 Shizuku.unbindUserService(serviceArgs(), serviceConnection, true)
@@ -178,6 +208,7 @@ class MainActivity : ComponentActivity() {
     private fun enableShizuku() {
         if (!Shizuku.pingBinder()) {
             packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)?.let { intent ->
+                explicitFullscreen = true
                 startActivity(intent)
             } ?: showMessage("請先安裝並啟動 Shizuku")
             return
@@ -226,16 +257,18 @@ class MainActivity : ComponentActivity() {
             ComponentName(this, ShizukuLauncherService::class.java),
         ).daemon(false)
             .processNameSuffix("launcher")
-            .version(4)
+            .version(5)
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun openAppFullscreen(app: InstalledApp) {
+        explicitFullscreen = true
         privilegedService?.let { service ->
             val result = runCatching { service.launchFullscreenApp(app.id) }
                 .getOrElse {
+                    explicitFullscreen = false
                     privilegedService = null
                     shizukuReady = false
                     "Shizuku 已斷線，請重新連線後再試"
@@ -249,7 +282,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         runCatching { startActivity(intent) }
-            .onFailure { showMessage("無法全螢幕開啟 ${app.label}") }
+            .onFailure {
+                explicitFullscreen = false
+                showMessage("無法全螢幕開啟 ${app.label}")
+            }
     }
 
     private fun hideSystemBars() {
@@ -267,6 +303,7 @@ class MainActivity : ComponentActivity() {
         }
         homeSettingsOpened = true
         val openedHomeSettings = runCatching {
+            explicitFullscreen = true
             startActivity(
                 Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -274,6 +311,7 @@ class MainActivity : ComponentActivity() {
         }.isSuccess
         if (openedHomeSettings) return
         if (!roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) return
+        explicitFullscreen = true
         runCatching {
             startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
         }
