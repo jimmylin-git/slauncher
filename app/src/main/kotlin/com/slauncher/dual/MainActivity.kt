@@ -857,7 +857,7 @@ private fun AppSidebar(
         )
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(32.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1E293B))
                 .combinedClickable(
