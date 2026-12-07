@@ -699,7 +699,7 @@ private fun LauncherScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .width(12.dp)
+                                .width(20.dp)
                                 .fillMaxHeight()
                                 .clickable(
                                     interactionSource = dividerInteractionSource,
