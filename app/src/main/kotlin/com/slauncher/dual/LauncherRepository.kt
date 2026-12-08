@@ -56,6 +56,18 @@ class LauncherRepository(private val context: Context) {
         }
     }
 
+    fun pipWarning(app: InstalledApp): String? =
+        if (
+            app.packageName == "org.smarttube.beta" ||
+            app.packageName == "org.smarttube.stable" ||
+            app.packageName == "app.smarttube" ||
+            app.packageName == "app.smarttube.fdroid"
+        ) {
+            "SmartTube 請先在播放器設定關閉「Picture-in-picture / 背景播放」，才能穩定顯示在框內"
+        } else {
+            null
+        }
+
     companion object {
         private const val PREFERENCES = "launcher_selection"
         private const val SPLIT_FRACTION = "split_fraction"

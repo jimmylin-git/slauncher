@@ -429,6 +429,13 @@ private fun LauncherScreen(
                     return@AppPicker
                 }
                 selectingShortcut?.let { shortcut ->
+                    repository.pipWarning(selected)?.let {
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            it,
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
                     val leftShortcut = shortcut in setOf(1, 2, 5, 6)
                     val targetSide = if (leftShortcut) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
@@ -477,6 +484,13 @@ private fun LauncherScreen(
                     return@AppPicker
                 }
                 val side = selectingSide ?: return@AppPicker
+                repository.pipWarning(selected)?.let {
+                    android.widget.Toast.makeText(
+                        uiContext,
+                        it,
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
                 val duplicated = if (side == Side.LEFT) {
                     rightApp?.id == selected.id
                 } else {
