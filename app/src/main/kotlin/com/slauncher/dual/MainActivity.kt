@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -68,16 +69,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import rikka.shizuku.Shizuku
 
 private val SPLIT_STEPS = listOf(0.3f, 0.4f, 0.6f, 0.7f)
 private const val MIN_SPLIT = 0.3f
 private const val MAX_SPLIT = 0.7f
+private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
 private fun snapSplitFraction(value: Float): Float =
     SPLIT_STEPS.minBy { kotlin.math.abs(it - value) }
@@ -356,6 +360,7 @@ private fun LauncherScreen(
     var refreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var sidebarVisible by remember { mutableStateOf(true) }
+    var sidebarInteractionToken by remember { mutableIntStateOf(0) }
     val dividerInteractionSource = remember { MutableInteractionSource() }
     val dividerPressed by dividerInteractionSource.collectIsPressedAsState()
     var selectingSide by remember { mutableStateOf<Side?>(null) }
@@ -408,6 +413,24 @@ private fun LauncherScreen(
     LaunchedEffect(selectingSide, selectingShortcut, drawerOpen, repository) {
         if (selectingSide != null || selectingShortcut != null || drawerOpen) {
             apps = repository.loadApps()
+        }
+    }
+
+    LaunchedEffect(
+        sidebarVisible,
+        sidebarInteractionToken,
+        selectingSide,
+        selectingShortcut,
+        drawerOpen,
+    ) {
+        if (
+            sidebarVisible &&
+            selectingSide == null &&
+            selectingShortcut == null &&
+            !drawerOpen
+        ) {
+            delay(SIDEBAR_AUTO_HIDE_MS)
+            sidebarVisible = false
         }
     }
 
@@ -601,6 +624,7 @@ private fun LauncherScreen(
                     shortcutFour = shortcutFour,
                     shortcutSix = shortcutSix,
                     shortcutSeven = shortcutSeven,
+                    onInteraction = { sidebarInteractionToken++ },
                     onChooseShortcut = { selectingShortcut = it },
                     onActivateShortcut = { shortcut, selected ->
                     if (shortcut in setOf(1, 2, 5, 6)) {
@@ -860,7 +884,7 @@ private fun rememberWifiConnected(): Boolean {
     return hasWifi.value
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun AppSidebar(
     shortcutOne: InstalledApp?,
@@ -870,6 +894,7 @@ private fun AppSidebar(
     shortcutFour: InstalledApp?,
     shortcutSix: InstalledApp?,
     shortcutSeven: InstalledApp?,
+    onInteraction: () -> Unit,
     onChooseShortcut: (Int) -> Unit,
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
@@ -883,7 +908,13 @@ private fun AppSidebar(
             .fillMaxHeight()
             .width(38.dp)
             .background(Color(0xFF0C1320))
-            .padding(horizontal = 2.dp, vertical = 12.dp),
+            .padding(horizontal = 2.dp, vertical = 12.dp)
+            .pointerInteropFilter {
+                if (it.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    onInteraction()
+                }
+                false
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
