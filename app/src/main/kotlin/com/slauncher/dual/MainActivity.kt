@@ -5,6 +5,10 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.IBinder
 import android.widget.Toast
@@ -44,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -343,6 +348,7 @@ private fun LauncherScreen(
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val wifiConnected = rememberWifiConnected()
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -677,18 +683,27 @@ private fun LauncherScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "等待 Shizuku 連線",
+                                text = if (wifiConnected) {
+                                    "等待受信任 Wi‑Fi"
+                                } else {
+                                    "等待 Wi‑Fi"
+                                },
                                 color = Color.White,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "左側控制列仍可使用。",
+                                text = if (wifiConnected) {
+                                    "Wi‑Fi 已連線，等待 Shizuku 啟動"
+                                } else {
+                                    "連上 Wi‑Fi 後會自動繼續"
+                                },
                                 color = Color(0xFF94A3B8),
                                 fontSize = 14.sp,
                             )
                         }
+
                     }
                 } else {
                     Row(
@@ -791,6 +806,58 @@ private fun LauncherScreen(
             }
         }
     }
+}
+
+@Composable
+private fun rememberWifiConnected(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val connectivityManager = remember(context) {
+        context.getSystemService(ConnectivityManager::class.java)
+    }
+    val hasWifi = remember {
+        mutableStateOf(
+            connectivityManager.activeNetwork?.let { network ->
+                connectivityManager.getNetworkCapabilities(network)
+                    ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            } == true,
+        )
+    }
+    DisposableEffect(connectivityManager) {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val capabilities = connectivityManager.getNetworkCapabilities(network)
+                if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                    hasWifi.value = true
+                }
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    hasWifi.value = true
+                }
+            }
+
+            override fun onLost(network: Network) {
+                hasWifi.value = connectivityManager.activeNetwork?.let { active ->
+                    connectivityManager.getNetworkCapabilities(active)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                } == true
+            }
+        }
+        connectivityManager.registerNetworkCallback(
+            NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build(),
+            callback,
+        )
+        onDispose {
+            runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+        }
+    }
+    return hasWifi.value
 }
 
 @OptIn(ExperimentalFoundationApi::class)
