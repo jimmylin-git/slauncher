@@ -373,6 +373,9 @@ private fun LauncherScreen(
     var shortcutFive by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutSix by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutSeven by remember { mutableStateOf<InstalledApp?>(null) }
+    var shortcutEight by remember { mutableStateOf<InstalledApp?>(null) }
+    var shortcutNine by remember { mutableStateOf<InstalledApp?>(null) }
+    var shortcutTen by remember { mutableStateOf<InstalledApp?>(null) }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
@@ -389,7 +392,17 @@ private fun LauncherScreen(
         shortcutFive = apps.firstOrNull { it.id == repository.shortcutApp(5) }
         shortcutSix = apps.firstOrNull { it.id == repository.shortcutApp(6) }
         shortcutSeven = apps.firstOrNull { it.id == repository.shortcutApp(7) }
-        if (shortcutOne == null && shortcutTwo == null && shortcutFive == null && leftApp != null) {
+        shortcutEight = apps.firstOrNull { it.id == repository.shortcutApp(8) }
+        shortcutNine = apps.firstOrNull { it.id == repository.shortcutApp(9) }
+        shortcutTen = apps.firstOrNull { it.id == repository.shortcutApp(10) }
+        if (
+            shortcutOne == null &&
+            shortcutTwo == null &&
+            shortcutFive == null &&
+            shortcutSix == null &&
+            shortcutEight == null &&
+            leftApp != null
+        ) {
             shortcutOne = leftApp
             repository.saveShortcutApp(1, leftApp!!.id)
         }
@@ -397,13 +410,15 @@ private fun LauncherScreen(
             shortcutThree == null &&
             shortcutFour == null &&
             shortcutSeven == null &&
+            shortcutNine == null &&
+            shortcutTen == null &&
             rightApp != null
         ) {
             shortcutThree = rightApp
             repository.saveShortcutApp(3, rightApp!!.id)
         }
         if (leftApp?.id == rightApp?.id && leftApp != null) {
-            rightApp = listOf(shortcutThree, shortcutFour, shortcutSeven)
+            rightApp = listOf(shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen)
                 .firstOrNull { it != null && it.id != leftApp?.id }
             rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                 ?: repository.clearPackage(Side.RIGHT)
@@ -465,15 +480,15 @@ private fun LauncherScreen(
                             android.widget.Toast.LENGTH_LONG,
                         ).show()
                     }
-                    val leftShortcut = shortcut in setOf(1, 2, 5, 6)
+                    val leftShortcut = shortcut in setOf(1, 2, 5, 6, 8)
                     val targetSide = if (leftShortcut) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
                     if (otherApp?.id == selected.id) {
                         val replacement = if (targetSide == Side.LEFT) {
-                            listOf(shortcutThree, shortcutFour, shortcutSeven)
+                            listOf(shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen)
                                 .firstOrNull { it != null && it.id != selected.id }
                         } else {
-                            listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
+                            listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix, shortcutEight)
                                 .firstOrNull { it != null && it.id != selected.id }
                         }
                         if (replacement == null) {
@@ -499,7 +514,10 @@ private fun LauncherScreen(
                         4 -> shortcutFour = selected
                         5 -> shortcutFive = selected
                         6 -> shortcutSix = selected
-                        else -> shortcutSeven = selected
+                        7 -> shortcutSeven = selected
+                        8 -> shortcutEight = selected
+                        9 -> shortcutNine = selected
+                        else -> shortcutTen = selected
                     }
                     repository.saveShortcutApp(shortcut, selected.id)
                     if (targetSide == Side.LEFT) {
@@ -527,10 +545,10 @@ private fun LauncherScreen(
                 }
                 if (duplicated) {
                     val replacement = if (side == Side.LEFT) {
-                        listOf(shortcutThree, shortcutFour, shortcutSeven)
+                        listOf(shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen)
                             .firstOrNull { it != null && it.id != selected.id }
                     } else {
-                        listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
+                        listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix, shortcutEight)
                             .firstOrNull { it != null && it.id != selected.id }
                     }
                     if (replacement == null) {
@@ -557,11 +575,13 @@ private fun LauncherScreen(
                             shortcutOne?.id == selected.id ||
                                 shortcutTwo?.id == selected.id ||
                                 shortcutFive?.id == selected.id ||
-                                shortcutSix?.id == selected.id -> 0
+                                shortcutSix?.id == selected.id ||
+                                shortcutEight?.id == selected.id -> 0
                             shortcutOne == null -> 1
                             shortcutTwo == null -> 2
                             shortcutFive == null -> 5
                             shortcutSix == null -> 6
+                            shortcutEight == null -> 8
                             shortcutOne?.id == previousPaneApp?.id -> 1
                             else -> 2
                         }
@@ -570,6 +590,7 @@ private fun LauncherScreen(
                             2 -> shortcutTwo = selected
                             5 -> shortcutFive = selected
                             6 -> shortcutSix = selected
+                            8 -> shortcutEight = selected
                         }
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
@@ -580,10 +601,14 @@ private fun LauncherScreen(
                         val shortcutIndex = when {
                             shortcutThree?.id == selected.id ||
                                 shortcutFour?.id == selected.id ||
-                                shortcutSeven?.id == selected.id -> 0
+                                shortcutSeven?.id == selected.id ||
+                                shortcutNine?.id == selected.id ||
+                                shortcutTen?.id == selected.id -> 0
                             shortcutThree == null -> 3
                             shortcutFour == null -> 4
                             shortcutSeven == null -> 7
+                            shortcutNine == null -> 9
+                            shortcutTen == null -> 10
                             shortcutThree?.id == previousPaneApp?.id -> 3
                             else -> 4
                         }
@@ -591,6 +616,8 @@ private fun LauncherScreen(
                             3 -> shortcutThree = selected
                             4 -> shortcutFour = selected
                             7 -> shortcutSeven = selected
+                            9 -> shortcutNine = selected
+                            10 -> shortcutTen = selected
                         }
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
@@ -624,12 +651,17 @@ private fun LauncherScreen(
                     shortcutFour = shortcutFour,
                     shortcutSix = shortcutSix,
                     shortcutSeven = shortcutSeven,
+                    shortcutEight = shortcutEight,
+                    shortcutNine = shortcutNine,
+                    shortcutTen = shortcutTen,
                     onInteraction = { sidebarInteractionToken++ },
                     onChooseShortcut = { selectingShortcut = it },
                     onActivateShortcut = { shortcut, selected ->
-                    if (shortcut in setOf(1, 2, 5, 6)) {
+                    if (shortcut in setOf(1, 2, 5, 6, 8)) {
                         if (rightApp?.id == selected.id) {
-                            val replacement = listOf(shortcutThree, shortcutFour, shortcutSeven)
+                            val replacement = listOf(
+                                shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen
+                            )
                                 .firstOrNull { it != null && it.id != selected.id }
                             if (replacement == null) {
                                 android.widget.Toast.makeText(
@@ -645,7 +677,9 @@ private fun LauncherScreen(
                         leftApp = selected
                         repository.savePackage(Side.LEFT, selected.id)
                     } else if (leftApp?.id == selected.id) {
-                        val replacement = listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix)
+                        val replacement = listOf(
+                            shortcutOne, shortcutTwo, shortcutFive, shortcutSix, shortcutEight
+                        )
                             .firstOrNull { it != null && it.id != selected.id }
                         if (replacement == null) {
                             android.widget.Toast.makeText(
@@ -672,16 +706,19 @@ private fun LauncherScreen(
                         4 -> shortcutFour.also { shortcutFour = null }
                         5 -> shortcutFive.also { shortcutFive = null }
                         6 -> shortcutSix.also { shortcutSix = null }
-                        else -> shortcutSeven.also { shortcutSeven = null }
+                        7 -> shortcutSeven.also { shortcutSeven = null }
+                        8 -> shortcutEight.also { shortcutEight = null }
+                        9 -> shortcutNine.also { shortcutNine = null }
+                        else -> shortcutTen.also { shortcutTen = null }
                     }
                     repository.clearShortcutApp(shortcut)
-                    val wasLeftShortcut = shortcut in setOf(1, 2, 5, 6)
+                    val wasLeftShortcut = shortcut in setOf(1, 2, 5, 6, 8)
                     if (wasLeftShortcut && removed?.id == leftApp?.id) {
-                        leftApp = shortcutOne ?: shortcutTwo ?: shortcutFive ?: shortcutSix
+                        leftApp = shortcutOne ?: shortcutTwo ?: shortcutFive ?: shortcutSix ?: shortcutEight
                         leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
                             ?: repository.clearPackage(Side.LEFT)
                     } else if (!wasLeftShortcut && removed?.id == rightApp?.id) {
-                        rightApp = shortcutThree ?: shortcutFour ?: shortcutSeven
+                        rightApp = shortcutThree ?: shortcutFour ?: shortcutSeven ?: shortcutNine ?: shortcutTen
                         rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                             ?: repository.clearPackage(Side.RIGHT)
                     }
@@ -690,7 +727,6 @@ private fun LauncherScreen(
                     onOpenLeftFullscreen = {
                         leftApp?.let(onOpenFullscreen)
                     },
-                    onHideSidebar = { sidebarVisible = false },
                     onRefreshPanes = { refreshToken++ },
                 )
                 }
@@ -894,13 +930,15 @@ private fun AppSidebar(
     shortcutFour: InstalledApp?,
     shortcutSix: InstalledApp?,
     shortcutSeven: InstalledApp?,
+    shortcutEight: InstalledApp?,
+    shortcutNine: InstalledApp?,
+    shortcutTen: InstalledApp?,
     onInteraction: () -> Unit,
     onChooseShortcut: (Int) -> Unit,
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenLeftFullscreen: () -> Unit,
-    onHideSidebar: () -> Unit,
     onRefreshPanes: () -> Unit,
 ) {
     Column(
@@ -918,17 +956,6 @@ private fun AppSidebar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-        Box(
-            modifier = Modifier
-                .width(32.dp)
-                .height(32.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(Color(0xFF2563EB))
-                .clickable(onClick = onHideSidebar),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("‹", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
         SidebarAppSlot(
             app = shortcutOne,
             accent = Color(0xFF38BDF8),
@@ -956,6 +983,13 @@ private fun AppSidebar(
             onChoose = { onChooseShortcut(6) },
             onClear = { onClearShortcut(6) },
             onActivate = { onActivateShortcut(6, it) },
+        )
+        SidebarAppSlot(
+            app = shortcutEight,
+            accent = Color(0xFF38BDF8),
+            onChoose = { onChooseShortcut(8) },
+            onClear = { onClearShortcut(8) },
+            onActivate = { onActivateShortcut(8, it) },
         )
         Box(
             modifier = Modifier
@@ -987,6 +1021,20 @@ private fun AppSidebar(
             onChoose = { onChooseShortcut(7) },
             onClear = { onClearShortcut(7) },
             onActivate = { onActivateShortcut(7, it) },
+        )
+        SidebarAppSlot(
+            app = shortcutNine,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(9) },
+            onClear = { onClearShortcut(9) },
+            onActivate = { onActivateShortcut(9, it) },
+        )
+        SidebarAppSlot(
+            app = shortcutTen,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(10) },
+            onClear = { onClearShortcut(10) },
+            onActivate = { onActivateShortcut(10, it) },
         )
         Box(
             modifier = Modifier
