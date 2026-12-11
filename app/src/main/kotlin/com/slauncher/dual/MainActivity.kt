@@ -72,19 +72,39 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import rikka.shizuku.Shizuku
 
-private val SPLIT_STEPS = listOf(0.3f, 0.4f, 0.6f, 0.7f)
 private const val MIN_SPLIT = 0.3f
 private const val MAX_SPLIT = 0.7f
+private const val DEFAULT_SPLIT = 0.7f
+private const val THREE_TO_TWO_SPLIT = 0.6f
+private const val VIDEO_ASPECT_RATIO = 16f / 9f
 private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
-private fun snapSplitFraction(value: Float): Float =
-    SPLIT_STEPS.minBy { kotlin.math.abs(it - value) }
+private fun calculateVideoSplitFraction(
+    containerWidth: Int,
+    containerHeight: Int,
+    dividerWidth: Int,
+): Float {
+    val weightedWidth = (containerWidth - dividerWidth).coerceAtLeast(1)
+    return (containerHeight * VIDEO_ASPECT_RATIO / weightedWidth)
+        .coerceIn(MIN_SPLIT, MAX_SPLIT)
+}
+
+private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
+    listOf(
+        THREE_TO_TWO_SPLIT,
+        1f - THREE_TO_TWO_SPLIT,
+        largeLeftSplit,
+        1f - largeLeftSplit,
+    )
+        .minBy { kotlin.math.abs(it - value) }
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
@@ -352,11 +372,16 @@ private fun LauncherScreen(
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val density = LocalDensity.current
+    val dividerWidthPx = with(density) { 20.dp.roundToPx() }
     val wifiConnected = rememberWifiConnected()
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
-    var splitFraction by remember { mutableFloatStateOf(0.6f) }
+    var splitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
+    var largeLeftSplit by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
+    var largePaneOnLeft by remember { mutableStateOf(true) }
+    var videoSizedSplit by remember { mutableStateOf(true) }
     var refreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var sidebarVisible by remember { mutableStateOf(true) }
@@ -383,7 +408,10 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        splitFraction = 0.6f
+        splitFraction = DEFAULT_SPLIT
+        largeLeftSplit = DEFAULT_SPLIT
+        largePaneOnLeft = true
+        videoSizedSplit = true
         repository.saveSplitFraction(splitFraction)
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
@@ -641,9 +669,10 @@ private fun LauncherScreen(
         color = Color(0xFF090D17),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 if (sidebarVisible) {
                 AppSidebar(
+                    modifier = Modifier.zIndex(1f),
                     shortcutOne = shortcutOne,
                     shortcutTwo = shortcutTwo,
                     shortcutFive = shortcutFive,
@@ -732,8 +761,7 @@ private fun LauncherScreen(
                 }
                 Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
+                    .fillMaxSize()
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 if (!shizukuReady) {
@@ -770,7 +798,20 @@ private fun LauncherScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
+                            .onSizeChanged {
+                                panesWidth = it.width.coerceAtLeast(1)
+                                largeLeftSplit = calculateVideoSplitFraction(
+                                    containerWidth = panesWidth,
+                                    containerHeight = it.height.coerceAtLeast(1),
+                                    dividerWidth = dividerWidthPx,
+                                )
+                                val largeSplit = if (videoSizedSplit) {
+                                    largeLeftSplit
+                                } else {
+                                    THREE_TO_TWO_SPLIT
+                                }
+                                splitFraction = if (largePaneOnLeft) largeSplit else 1f - largeSplit
+                            },
                     ) {
                         androidx.compose.runtime.key(
                             leftApp?.id ?: "empty-left",
@@ -804,14 +845,32 @@ private fun LauncherScreen(
                                         onHorizontalDrag = { change, dragAmount ->
                                             change.consume()
                                             splitFraction = (
-                                                splitFraction + dragAmount / panesWidth.toFloat()
+                                                splitFraction +
+                                                    dragAmount /
+                                                    (panesWidth - dividerWidthPx)
+                                                        .coerceAtLeast(1)
+                                                        .toFloat()
                                             ).coerceIn(MIN_SPLIT, MAX_SPLIT)
                                         },
                                         onDragEnd = {
-                                            splitFraction = snapSplitFraction(splitFraction)
+                                            splitFraction = snapSplitFraction(
+                                                splitFraction,
+                                                largeLeftSplit,
+                                            )
+                                            largePaneOnLeft = splitFraction >= 0.5f
+                                            videoSizedSplit =
+                                                splitFraction == largeLeftSplit ||
+                                                    splitFraction == 1f - largeLeftSplit
                                         },
                                         onDragCancel = {
-                                            splitFraction = snapSplitFraction(splitFraction)
+                                            splitFraction = snapSplitFraction(
+                                                splitFraction,
+                                                largeLeftSplit,
+                                            )
+                                            largePaneOnLeft = splitFraction >= 0.5f
+                                            videoSizedSplit =
+                                                splitFraction == largeLeftSplit ||
+                                                    splitFraction == 1f - largeLeftSplit
                                         },
                                     )
                                 },
@@ -923,6 +982,7 @@ private fun rememberWifiConnected(): Boolean {
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun AppSidebar(
+    modifier: Modifier = Modifier,
     shortcutOne: InstalledApp?,
     shortcutTwo: InstalledApp?,
     shortcutFive: InstalledApp?,
@@ -942,7 +1002,7 @@ private fun AppSidebar(
     onRefreshPanes: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
             .width(38.dp)
             .background(Color(0xFF0C1320))
