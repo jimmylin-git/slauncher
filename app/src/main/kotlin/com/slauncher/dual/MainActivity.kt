@@ -72,7 +72,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
@@ -82,23 +81,10 @@ import rikka.shizuku.Shizuku
 private val SPLIT_STEPS = listOf(0.3f, 0.4f, 0.6f, 0.7f)
 private const val MIN_SPLIT = 0.3f
 private const val MAX_SPLIT = 0.7f
-private const val DEFAULT_SPLIT = 0.7f
-private const val VIDEO_ASPECT_RATIO = 16f / 9f
 private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
-private fun calculateVideoSplitFraction(
-    containerWidth: Int,
-    containerHeight: Int,
-    dividerWidth: Int,
-): Float {
-    val weightedWidth = (containerWidth - dividerWidth).coerceAtLeast(1)
-    val videoPaneWidth = containerHeight * VIDEO_ASPECT_RATIO
-    return (videoPaneWidth / weightedWidth).coerceIn(MIN_SPLIT, MAX_SPLIT)
-}
-
-private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
-    (SPLIT_STEPS + largeLeftSplit + (1f - largeLeftSplit))
-        .minBy { kotlin.math.abs(it - value) }
+private fun snapSplitFraction(value: Float): Float =
+    SPLIT_STEPS.minBy { kotlin.math.abs(it - value) }
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
@@ -370,11 +356,7 @@ private fun LauncherScreen(
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
-    val density = LocalDensity.current
-    val dividerWidthPx = with(density) { 20.dp.roundToPx() }
-    var splitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
-    var videoSplitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
-    var splitCustomized by remember { mutableStateOf(false) }
+    var splitFraction by remember { mutableFloatStateOf(0.6f) }
     var refreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var sidebarVisible by remember { mutableStateOf(true) }
@@ -401,8 +383,7 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        splitFraction = DEFAULT_SPLIT
-        splitCustomized = false
+        splitFraction = 0.6f
         repository.saveSplitFraction(splitFraction)
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
@@ -789,18 +770,7 @@ private fun LauncherScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .onSizeChanged {
-                                panesWidth = it.width.coerceAtLeast(1)
-                                val nextVideoSplit = calculateVideoSplitFraction(
-                                    containerWidth = panesWidth,
-                                    containerHeight = it.height.coerceAtLeast(1),
-                                    dividerWidth = dividerWidthPx,
-                                )
-                                videoSplitFraction = nextVideoSplit
-                                if (!splitCustomized) {
-                                    splitFraction = nextVideoSplit
-                                }
-                            },
+                            .onSizeChanged { panesWidth = it.width.coerceAtLeast(1) },
                     ) {
                         androidx.compose.runtime.key(
                             leftApp?.id ?: "empty-left",
@@ -833,22 +803,15 @@ private fun LauncherScreen(
                                     detectHorizontalDragGestures(
                                         onHorizontalDrag = { change, dragAmount ->
                                             change.consume()
-                                            splitCustomized = true
                                             splitFraction = (
                                                 splitFraction + dragAmount / panesWidth.toFloat()
                                             ).coerceIn(MIN_SPLIT, MAX_SPLIT)
                                         },
                                         onDragEnd = {
-                                            splitFraction = snapSplitFraction(
-                                                splitFraction,
-                                                videoSplitFraction,
-                                            )
+                                            splitFraction = snapSplitFraction(splitFraction)
                                         },
                                         onDragCancel = {
-                                            splitFraction = snapSplitFraction(
-                                                splitFraction,
-                                                videoSplitFraction,
-                                            )
+                                            splitFraction = snapSplitFraction(splitFraction)
                                         },
                                     )
                                 },
