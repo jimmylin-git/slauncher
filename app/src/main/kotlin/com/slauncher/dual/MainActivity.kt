@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -77,6 +78,9 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 
 private const val MIN_SPLIT = 0.25f
@@ -367,6 +371,7 @@ private fun LauncherScreen(
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val centerBarWidth = CENTER_BAR_WIDTH_DP.dp
     val dividerWidth = DIVIDER_WIDTH_DP.dp
@@ -395,6 +400,36 @@ private fun LauncherScreen(
     var shortcutEight by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutNine by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutTen by remember { mutableStateOf<InstalledApp?>(null) }
+    var paneLaunchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun setLargePaneOnLeft(value: Boolean) {
+        largePaneOnLeft = value
+        splitFraction = if (value) largeLeftSplit else 1f - largeLeftSplit
+    }
+
+    fun launchPaneApp(side: Side, app: InstalledApp) {
+        paneLaunchJob?.cancel()
+        paneLaunchJob = coroutineScope.launch {
+            val targetIsLarge = when (side) {
+                Side.LEFT -> largePaneOnLeft
+                Side.RIGHT -> !largePaneOnLeft
+            }
+            val restoreLargePaneOnLeft = largePaneOnLeft
+            if (!targetIsLarge) {
+                setLargePaneOnLeft(side == Side.LEFT)
+                delay(400)
+            }
+            when (side) {
+                Side.LEFT -> leftApp = app
+                Side.RIGHT -> rightApp = app
+            }
+            repository.savePackage(side, app.id)
+            if (!targetIsLarge) {
+                delay(1_000)
+                setLargePaneOnLeft(restoreLargePaneOnLeft)
+            }
+        }
+    }
 
     LaunchedEffect(repository) {
         apps = repository.loadApps()
@@ -524,11 +559,9 @@ private fun LauncherScreen(
                     }
                     repository.saveShortcutApp(shortcut, selected.id)
                     if (targetSide == Side.LEFT) {
-                        leftApp = selected
-                        repository.savePackage(Side.LEFT, selected.id)
+                        launchPaneApp(Side.LEFT, selected)
                     } else {
-                        rightApp = selected
-                        repository.savePackage(Side.RIGHT, selected.id)
+                        launchPaneApp(Side.RIGHT, selected)
                     }
                     selectingShortcut = null
                     return@AppPicker
@@ -573,7 +606,6 @@ private fun LauncherScreen(
                 val previousPaneApp = if (side == Side.LEFT) leftApp else rightApp
                 when (side) {
                     Side.LEFT -> {
-                        leftApp = selected
                         val shortcutIndex = when {
                             shortcutOne?.id == selected.id ||
                                 shortcutTwo?.id == selected.id ||
@@ -598,9 +630,9 @@ private fun LauncherScreen(
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
                         }
+                        launchPaneApp(Side.LEFT, selected)
                     }
                     Side.RIGHT -> {
-                        rightApp = selected
                         val shortcutIndex = when {
                             shortcutSix?.id == selected.id ||
                                 shortcutSeven?.id == selected.id ||
@@ -625,9 +657,9 @@ private fun LauncherScreen(
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
                         }
+                        launchPaneApp(Side.RIGHT, selected)
                     }
                 }
-                repository.savePackage(side, selected.id)
                 selectingSide = null
             },
         )
@@ -679,8 +711,7 @@ private fun LauncherScreen(
                             rightApp = replacement
                             repository.savePackage(Side.RIGHT, replacement.id)
                         }
-                        leftApp = selected
-                        repository.savePackage(Side.LEFT, selected.id)
+                        launchPaneApp(Side.LEFT, selected)
                     } else if (leftApp?.id == selected.id) {
                         val replacement = listOf(
                             shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive
@@ -696,11 +727,9 @@ private fun LauncherScreen(
                         }
                         leftApp = replacement
                         repository.savePackage(Side.LEFT, replacement.id)
-                        rightApp = selected
-                        repository.savePackage(Side.RIGHT, selected.id)
+                        launchPaneApp(Side.RIGHT, selected)
                     } else {
-                        rightApp = selected
-                        repository.savePackage(Side.RIGHT, selected.id)
+                        launchPaneApp(Side.RIGHT, selected)
                     }
                     },
                     onClearShortcut = { shortcut ->
@@ -731,6 +760,9 @@ private fun LauncherScreen(
                     onOpenDrawer = { drawerOpen = true },
                     onOpenLeftFullscreen = {
                         leftApp?.let(onOpenFullscreen)
+                    },
+                    onOpenRightFullscreen = {
+                        rightApp?.let(onOpenFullscreen)
                     },
                     onRefreshLeft = { leftRefreshToken++ },
                     onRefreshRight = { rightRefreshToken++ },
@@ -959,6 +991,7 @@ private fun AppSidebar(
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenLeftFullscreen: () -> Unit,
+    onOpenRightFullscreen: () -> Unit,
     onRefreshLeft: () -> Unit,
     onRefreshRight: () -> Unit,
 ) {
@@ -1126,7 +1159,7 @@ private fun AppSidebar(
                         interactionSource = rightDrawerInteractionSource,
                         indication = null,
                         onClick = onOpenDrawer,
-                        onLongClick = onOpenLeftFullscreen,
+                        onLongClick = onOpenRightFullscreen,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
