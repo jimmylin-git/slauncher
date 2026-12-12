@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,7 +73,6 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -84,7 +82,8 @@ import rikka.shizuku.Shizuku
 private const val MIN_SPLIT = 0.25f
 private const val MAX_SPLIT = 0.75f
 private const val DEFAULT_SPLIT = 0.7f
-private const val CENTER_BAR_WIDTH_DP = 80
+private const val CENTER_BAR_WIDTH_DP = 105
+private const val DIVIDER_WIDTH_DP = 25
 private const val VIDEO_ASPECT_RATIO = 16f / 9f
 
 private fun calculateVideoSplitFraction(
@@ -360,6 +359,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+@OptIn(ExperimentalComposeUiApi::class)
 private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
@@ -369,7 +369,8 @@ private fun LauncherScreen(
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
     val centerBarWidth = CENTER_BAR_WIDTH_DP.dp
-    val centerBarWidthPx = with(density) { centerBarWidth.roundToPx() }
+    val dividerWidth = DIVIDER_WIDTH_DP.dp
+    val dividerWidthPx = with(density) { dividerWidth.roundToPx() }
     val wifiConnected = rememberWifiConnected()
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -377,7 +378,9 @@ private fun LauncherScreen(
     var splitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
     var largeLeftSplit by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
     var largePaneOnLeft by remember { mutableStateOf(true) }
-    var refreshToken by remember { mutableIntStateOf(0) }
+    var dividerPressed by remember { mutableStateOf(false) }
+    var leftRefreshToken by remember { mutableIntStateOf(0) }
+    var rightRefreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
@@ -416,27 +419,27 @@ private fun LauncherScreen(
         if (
             shortcutOne == null &&
             shortcutTwo == null &&
+            shortcutThree == null &&
+            shortcutFour == null &&
             shortcutFive == null &&
-            shortcutSix == null &&
-            shortcutEight == null &&
             leftApp != null
         ) {
             shortcutOne = leftApp
             repository.saveShortcutApp(1, leftApp!!.id)
         }
         if (
-            shortcutThree == null &&
-            shortcutFour == null &&
+            shortcutSix == null &&
             shortcutSeven == null &&
+            shortcutEight == null &&
             shortcutNine == null &&
             shortcutTen == null &&
             rightApp != null
         ) {
-            shortcutThree = rightApp
-            repository.saveShortcutApp(3, rightApp!!.id)
+            shortcutSix = rightApp
+            repository.saveShortcutApp(6, rightApp!!.id)
         }
         if (leftApp?.id == rightApp?.id && leftApp != null) {
-            rightApp = listOf(shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen)
+            rightApp = listOf(shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen)
                 .firstOrNull { it != null && it.id != leftApp?.id }
             rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                 ?: repository.clearPackage(Side.RIGHT)
@@ -480,15 +483,15 @@ private fun LauncherScreen(
                             android.widget.Toast.LENGTH_LONG,
                         ).show()
                     }
-                    val leftShortcut = shortcut in setOf(1, 2, 5, 6, 8)
+                    val leftShortcut = shortcut in 1..5
                     val targetSide = if (leftShortcut) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
                     if (otherApp?.id == selected.id) {
                         val replacement = if (targetSide == Side.LEFT) {
-                            listOf(shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen)
+                            listOf(shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen)
                                 .firstOrNull { it != null && it.id != selected.id }
                         } else {
-                            listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix, shortcutEight)
+                            listOf(shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive)
                                 .firstOrNull { it != null && it.id != selected.id }
                         }
                         if (replacement == null) {
@@ -545,10 +548,10 @@ private fun LauncherScreen(
                 }
                 if (duplicated) {
                     val replacement = if (side == Side.LEFT) {
-                        listOf(shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen)
+                        listOf(shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen)
                             .firstOrNull { it != null && it.id != selected.id }
                     } else {
-                        listOf(shortcutOne, shortcutTwo, shortcutFive, shortcutSix, shortcutEight)
+                        listOf(shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive)
                             .firstOrNull { it != null && it.id != selected.id }
                     }
                     if (replacement == null) {
@@ -574,23 +577,23 @@ private fun LauncherScreen(
                         val shortcutIndex = when {
                             shortcutOne?.id == selected.id ||
                                 shortcutTwo?.id == selected.id ||
-                                shortcutFive?.id == selected.id ||
-                                shortcutSix?.id == selected.id ||
-                                shortcutEight?.id == selected.id -> 0
+                                shortcutThree?.id == selected.id ||
+                                shortcutFour?.id == selected.id ||
+                                shortcutFive?.id == selected.id -> 0
                             shortcutOne == null -> 1
                             shortcutTwo == null -> 2
+                            shortcutThree == null -> 3
+                            shortcutFour == null -> 4
                             shortcutFive == null -> 5
-                            shortcutSix == null -> 6
-                            shortcutEight == null -> 8
                             shortcutOne?.id == previousPaneApp?.id -> 1
                             else -> 2
                         }
                         when (shortcutIndex) {
                             1 -> shortcutOne = selected
                             2 -> shortcutTwo = selected
+                            3 -> shortcutThree = selected
+                            4 -> shortcutFour = selected
                             5 -> shortcutFive = selected
-                            6 -> shortcutSix = selected
-                            8 -> shortcutEight = selected
                         }
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
@@ -599,23 +602,23 @@ private fun LauncherScreen(
                     Side.RIGHT -> {
                         rightApp = selected
                         val shortcutIndex = when {
-                            shortcutThree?.id == selected.id ||
-                                shortcutFour?.id == selected.id ||
+                            shortcutSix?.id == selected.id ||
                                 shortcutSeven?.id == selected.id ||
+                                shortcutEight?.id == selected.id ||
                                 shortcutNine?.id == selected.id ||
                                 shortcutTen?.id == selected.id -> 0
-                            shortcutThree == null -> 3
-                            shortcutFour == null -> 4
+                            shortcutSix == null -> 6
                             shortcutSeven == null -> 7
+                            shortcutEight == null -> 8
                             shortcutNine == null -> 9
                             shortcutTen == null -> 10
-                            shortcutThree?.id == previousPaneApp?.id -> 3
-                            else -> 4
+                            shortcutSix?.id == previousPaneApp?.id -> 6
+                            else -> 7
                         }
                         when (shortcutIndex) {
-                            3 -> shortcutThree = selected
-                            4 -> shortcutFour = selected
+                            6 -> shortcutSix = selected
                             7 -> shortcutSeven = selected
+                            8 -> shortcutEight = selected
                             9 -> shortcutNine = selected
                             10 -> shortcutTen = selected
                         }
@@ -643,43 +646,10 @@ private fun LauncherScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AppSidebar(
-                    modifier = Modifier
+                    modifier = Modifier.zIndex(1f),
+                    dividerModifier = Modifier
                         .zIndex(1f)
-                        .offset {
-                            IntOffset(
-                                ((panesWidth - centerBarWidthPx) *
-                                        splitFraction).toInt(),
-                                0,
-                            )
-                        },
-                    dragHandleModifier = Modifier.pointerInput(panesWidth, largeLeftSplit) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                splitFraction = (
-                                    splitFraction +
-                                        dragAmount /
-                                        (panesWidth - centerBarWidthPx)
-                                            .coerceAtLeast(1)
-                                            .toFloat()
-                                ).coerceIn(MIN_SPLIT, MAX_SPLIT)
-                            },
-                            onDragEnd = {
-                                splitFraction = snapSplitFraction(
-                                    splitFraction,
-                                    largeLeftSplit,
-                                )
-                                largePaneOnLeft = splitFraction >= 0.5f
-                            },
-                            onDragCancel = {
-                                splitFraction = snapSplitFraction(
-                                    splitFraction,
-                                    largeLeftSplit,
-                                )
-                                largePaneOnLeft = splitFraction >= 0.5f
-                            },
-                        )
-                    },
+                        .align(Alignment.CenterEnd),
                     shortcutOne = shortcutOne,
                     shortcutTwo = shortcutTwo,
                     shortcutFive = shortcutFive,
@@ -692,10 +662,10 @@ private fun LauncherScreen(
                     shortcutTen = shortcutTen,
                     onChooseShortcut = { selectingShortcut = it },
                     onActivateShortcut = { shortcut, selected ->
-                    if (shortcut in setOf(1, 2, 5, 6, 8)) {
+                    if (shortcut in 1..5) {
                         if (rightApp?.id == selected.id) {
                             val replacement = listOf(
-                                shortcutThree, shortcutFour, shortcutSeven, shortcutNine, shortcutTen
+                                shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen
                             )
                                 .firstOrNull { it != null && it.id != selected.id }
                             if (replacement == null) {
@@ -713,7 +683,7 @@ private fun LauncherScreen(
                         repository.savePackage(Side.LEFT, selected.id)
                     } else if (leftApp?.id == selected.id) {
                         val replacement = listOf(
-                            shortcutOne, shortcutTwo, shortcutFive, shortcutSix, shortcutEight
+                            shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive
                         )
                             .firstOrNull { it != null && it.id != selected.id }
                         if (replacement == null) {
@@ -747,13 +717,13 @@ private fun LauncherScreen(
                         else -> shortcutTen.also { shortcutTen = null }
                     }
                     repository.clearShortcutApp(shortcut)
-                    val wasLeftShortcut = shortcut in setOf(1, 2, 5, 6, 8)
+                    val wasLeftShortcut = shortcut in 1..5
                     if (wasLeftShortcut && removed?.id == leftApp?.id) {
-                        leftApp = shortcutOne ?: shortcutTwo ?: shortcutFive ?: shortcutSix ?: shortcutEight
+                        leftApp = shortcutOne ?: shortcutTwo ?: shortcutThree ?: shortcutFour ?: shortcutFive
                         leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
                             ?: repository.clearPackage(Side.LEFT)
                     } else if (!wasLeftShortcut && removed?.id == rightApp?.id) {
-                        rightApp = shortcutThree ?: shortcutFour ?: shortcutSeven ?: shortcutNine ?: shortcutTen
+                        rightApp = shortcutSix ?: shortcutSeven ?: shortcutEight ?: shortcutNine ?: shortcutTen
                         rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                             ?: repository.clearPackage(Side.RIGHT)
                     }
@@ -762,11 +732,13 @@ private fun LauncherScreen(
                     onOpenLeftFullscreen = {
                         leftApp?.let(onOpenFullscreen)
                     },
-                    onRefreshPanes = { refreshToken++ },
+                    onRefreshLeft = { leftRefreshToken++ },
+                    onRefreshRight = { rightRefreshToken++ },
                 )
                 Column(
                 modifier = Modifier
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .padding(horizontal = centerBarWidth),
             ) {
                 if (!shizukuReady) {
                     Box(
@@ -807,7 +779,7 @@ private fun LauncherScreen(
                                 largeLeftSplit = calculateVideoSplitFraction(
                                     containerWidth = panesWidth,
                                     containerHeight = it.height.coerceAtLeast(1),
-                                    dividerWidth = centerBarWidthPx,
+                                    dividerWidth = dividerWidthPx,
                                 )
                                 splitFraction = if (largePaneOnLeft) {
                                     largeLeftSplit
@@ -827,14 +799,70 @@ private fun LauncherScreen(
                                 modifier = Modifier.weight(splitFraction.coerceAtLeast(0.05f)),
                                 onClick = { selectingSide = Side.LEFT },
                                 shizukuService = shizukuService,
-                                refreshToken = refreshToken,
+                                refreshToken = leftRefreshToken,
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .width(centerBarWidth)
-                                .fillMaxHeight(),
-                        )
+                                .width(dividerWidth)
+                                .fillMaxHeight()
+                                .background(
+                                    if (dividerPressed) Color(0x6638BDF8)
+                                    else Color(0x33000000),
+                                )
+                                .pointerInteropFilter { event ->
+                                    when (event.actionMasked) {
+                                        android.view.MotionEvent.ACTION_DOWN -> {
+                                            dividerPressed = true
+                                        }
+                                        android.view.MotionEvent.ACTION_UP,
+                                        android.view.MotionEvent.ACTION_CANCEL,
+                                        -> dividerPressed = false
+                                    }
+                                    false
+                                }
+                                .pointerInput(panesWidth, largeLeftSplit) {
+                                    detectHorizontalDragGestures(
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            splitFraction = (
+                                                splitFraction +
+                                                    dragAmount /
+                                                    (panesWidth - dividerWidthPx)
+                                                        .coerceAtLeast(1)
+                                                        .toFloat()
+                                            ).coerceIn(MIN_SPLIT, MAX_SPLIT)
+                                        },
+                                        onDragEnd = {
+                                            dividerPressed = false
+                                            splitFraction = snapSplitFraction(
+                                                splitFraction,
+                                                largeLeftSplit,
+                                            )
+                                            largePaneOnLeft = splitFraction >= 0.5f
+                                        },
+                                        onDragCancel = {
+                                            dividerPressed = false
+                                            splitFraction = snapSplitFraction(
+                                                splitFraction,
+                                                largeLeftSplit,
+                                            )
+                                            largePaneOnLeft = splitFraction >= 0.5f
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(if (dividerPressed) 6.dp else 4.dp)
+                                    .height(72.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (dividerPressed) Color(0xFF38BDF8) else Color.White,
+                                    ),
+                            )
+                        }
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
@@ -848,7 +876,7 @@ private fun LauncherScreen(
                                 ),
                                 onClick = { selectingSide = Side.RIGHT },
                                 shizukuService = shizukuService,
-                                refreshToken = refreshToken,
+                                refreshToken = rightRefreshToken,
                             )
                         }
                     }
@@ -915,7 +943,7 @@ private fun rememberWifiConnected(): Boolean {
 @Composable
 private fun AppSidebar(
     modifier: Modifier = Modifier,
-    dragHandleModifier: Modifier = Modifier,
+    dividerModifier: Modifier = Modifier,
     shortcutOne: InstalledApp?,
     shortcutTwo: InstalledApp?,
     shortcutFive: InstalledApp?,
@@ -931,23 +959,44 @@ private fun AppSidebar(
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenLeftFullscreen: () -> Unit,
-    onRefreshPanes: () -> Unit,
+    onRefreshLeft: () -> Unit,
+    onRefreshRight: () -> Unit,
 ) {
-    val drawerInteractionSource = remember { MutableInteractionSource() }
-    val refreshInteractionSource = remember { MutableInteractionSource() }
-    val drawerPressed by drawerInteractionSource.collectIsPressedAsState()
-    val refreshPressed by refreshInteractionSource.collectIsPressedAsState()
-    var dragHandlePressed by remember { mutableStateOf(false) }
+    val leftDrawerInteractionSource = remember { MutableInteractionSource() }
+    val rightDrawerInteractionSource = remember { MutableInteractionSource() }
+    val leftRefreshInteractionSource = remember { MutableInteractionSource() }
+    val rightRefreshInteractionSource = remember { MutableInteractionSource() }
+    val leftDrawerPressed by leftDrawerInteractionSource.collectIsPressedAsState()
+    val rightDrawerPressed by rightDrawerInteractionSource.collectIsPressedAsState()
+    val leftRefreshPressed by leftRefreshInteractionSource.collectIsPressedAsState()
+    val rightRefreshPressed by rightRefreshInteractionSource.collectIsPressedAsState()
 
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(CENTER_BAR_WIDTH_DP.dp)
-            .background(Color(0xFF0C1320))
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly,
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(CENTER_BAR_WIDTH_DP.dp)
+                .background(Color(0xFF0C1320))
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+        ) {
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (leftRefreshPressed) Color(0xFF334155) else Color(0xFF1E293B),
+                )
+                .clickable(
+                    interactionSource = leftRefreshInteractionSource,
+                    indication = null,
+                    onClick = onRefreshLeft,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("↻", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        }
         SidebarAppSlot(
             app = shortcutOne,
             accent = Color(0xFF38BDF8),
@@ -963,33 +1012,35 @@ private fun AppSidebar(
             onActivate = { onActivateShortcut(2, it) },
         )
         SidebarAppSlot(
+            app = shortcutThree,
+            accent = Color(0xFF38BDF8),
+            onChoose = { onChooseShortcut(3) },
+            onClear = { onClearShortcut(3) },
+            onActivate = { onActivateShortcut(3, it) },
+        )
+        SidebarAppSlot(
+            app = shortcutFour,
+            accent = Color(0xFF38BDF8),
+            onChoose = { onChooseShortcut(4) },
+            onClear = { onClearShortcut(4) },
+            onActivate = { onActivateShortcut(4, it) },
+        )
+        SidebarAppSlot(
             app = shortcutFive,
             accent = Color(0xFF38BDF8),
             onChoose = { onChooseShortcut(5) },
             onClear = { onClearShortcut(5) },
             onActivate = { onActivateShortcut(5, it) },
         )
-        SidebarAppSlot(
-            app = shortcutSix,
-            accent = Color(0xFF38BDF8),
-            onChoose = { onChooseShortcut(6) },
-            onClear = { onClearShortcut(6) },
-            onActivate = { onActivateShortcut(6, it) },
-        )
-        SidebarAppSlot(
-            app = shortcutEight,
-            accent = Color(0xFF38BDF8),
-            onChoose = { onChooseShortcut(8) },
-            onClear = { onClearShortcut(8) },
-            onActivate = { onActivateShortcut(8, it) },
-        )
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(60.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (drawerPressed) Color(0xFF334155) else Color(0xFF1E293B))
+                .background(
+                    if (leftDrawerPressed) Color(0xFF334155) else Color(0xFF1E293B),
+                )
                 .combinedClickable(
-                    interactionSource = drawerInteractionSource,
+                    interactionSource = leftDrawerInteractionSource,
                     indication = null,
                     onClick = onOpenDrawer,
                     onLongClick = onOpenLeftFullscreen,
@@ -998,85 +1049,95 @@ private fun AppSidebar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(11.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(Color.White),
             )
         }
-        Box(
-            modifier = dragHandleModifier
-                .width(48.dp)
-                .height(32.dp)
-                .pointerInteropFilter { event ->
-                    when (event.actionMasked) {
-                        android.view.MotionEvent.ACTION_DOWN -> {
-                            dragHandlePressed = true
-                        }
-                        android.view.MotionEvent.ACTION_UP,
-                        android.view.MotionEvent.ACTION_CANCEL,
-                        -> dragHandlePressed = false
-                    }
-                    false
-                },
-            contentAlignment = Alignment.Center,
+        }
+        Column(
+            modifier = dividerModifier
+                .fillMaxHeight()
+                .width(CENTER_BAR_WIDTH_DP.dp)
+                .background(Color(0xFF0C1320))
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
         ) {
             Box(
                 modifier = Modifier
-                    .width(if (dragHandlePressed) 6.dp else 4.dp)
-                    .height(24.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (dragHandlePressed) Color(0xFF38BDF8) else Color.White),
+                    .size(60.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (rightRefreshPressed) Color(0xFF7C2D12) else Color(0xFF1E293B),
+                    )
+                    .clickable(
+                        interactionSource = rightRefreshInteractionSource,
+                        indication = null,
+                        onClick = onRefreshRight,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("↻", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            }
+            SidebarAppSlot(
+                app = shortcutSix,
+                accent = Color(0xFFF97316),
+                onChoose = { onChooseShortcut(6) },
+                onClear = { onClearShortcut(6) },
+                onActivate = { onActivateShortcut(6, it) },
             )
+            SidebarAppSlot(
+                app = shortcutSeven,
+                accent = Color(0xFFF97316),
+                onChoose = { onChooseShortcut(7) },
+                onClear = { onClearShortcut(7) },
+                onActivate = { onActivateShortcut(7, it) },
+            )
+            SidebarAppSlot(
+                app = shortcutEight,
+                accent = Color(0xFFF97316),
+                onChoose = { onChooseShortcut(8) },
+                onClear = { onClearShortcut(8) },
+                onActivate = { onActivateShortcut(8, it) },
+            )
+            SidebarAppSlot(
+                app = shortcutNine,
+                accent = Color(0xFFF97316),
+                onChoose = { onChooseShortcut(9) },
+                onClear = { onClearShortcut(9) },
+                onActivate = { onActivateShortcut(9, it) },
+            )
+            SidebarAppSlot(
+                app = shortcutTen,
+                accent = Color(0xFFF97316),
+                onChoose = { onChooseShortcut(10) },
+                onClear = { onClearShortcut(10) },
+                onActivate = { onActivateShortcut(10, it) },
+            )
+            Box(
+                modifier = Modifier
+                    .size(60.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (rightDrawerPressed) Color(0xFF7C2D12) else Color(0xFF1E293B),
+                    )
+                    .combinedClickable(
+                        interactionSource = rightDrawerInteractionSource,
+                        indication = null,
+                        onClick = onOpenDrawer,
+                        onLongClick = onOpenLeftFullscreen,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.White),
+                )
+            }
         }
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (refreshPressed) Color(0xFF334155) else Color(0xFF1E293B))
-                .clickable(
-                    interactionSource = refreshInteractionSource,
-                    indication = null,
-                    onClick = onRefreshPanes,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("↻", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
-        SidebarAppSlot(
-            app = shortcutThree,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(3) },
-            onClear = { onClearShortcut(3) },
-            onActivate = { onActivateShortcut(3, it) },
-        )
-        SidebarAppSlot(
-            app = shortcutFour,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(4) },
-            onClear = { onClearShortcut(4) },
-            onActivate = { onActivateShortcut(4, it) },
-        )
-        SidebarAppSlot(
-            app = shortcutSeven,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(7) },
-            onClear = { onClearShortcut(7) },
-            onActivate = { onActivateShortcut(7, it) },
-        )
-        SidebarAppSlot(
-            app = shortcutNine,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(9) },
-            onClear = { onClearShortcut(9) },
-            onActivate = { onActivateShortcut(9, it) },
-        )
-        SidebarAppSlot(
-            app = shortcutTen,
-            accent = Color(0xFFF97316),
-            onChoose = { onChooseShortcut(10) },
-            onClear = { onClearShortcut(10) },
-            onActivate = { onActivateShortcut(10, it) },
-        )
     }
 }
 
@@ -1091,7 +1152,7 @@ private fun SidebarAppSlot(
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(60.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
             .then(
@@ -1109,7 +1170,7 @@ private fun SidebarAppSlot(
         if (app == null) {
             Text("+", color = accent, fontSize = 18.sp, fontWeight = FontWeight.Light)
         } else {
-            AppIcon(app = app, size = 32)
+            AppIcon(app = app, size = 44)
         }
     }
 }
