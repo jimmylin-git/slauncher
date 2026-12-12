@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
     private var privilegedService: IShizukuLauncherService? = null
     private var shizukuReady by mutableStateOf(false)
+    private var paneResumeToken by mutableIntStateOf(0)
     private var shizukuPermissionRequested = false
     private var shizukuLaunchAttempted = false
     private var homeSettingsOpened = false
@@ -184,6 +185,7 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     shizukuReady = shizukuReady,
                     shizukuService = if (shizukuReady) privilegedService else null,
+                    paneResumeToken = paneResumeToken,
                     onOpenFullscreen = ::openAppFullscreen,
                 )
             }
@@ -197,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        paneResumeToken++
         recoveryHandler.removeCallbacks(recoverLauncher)
         if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
             val unexpectedEscape = recoverAfterUnexpectedPause
@@ -368,6 +371,7 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
     shizukuService: IShizukuLauncherService?,
+    paneResumeToken: Int,
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
@@ -378,6 +382,7 @@ private fun LauncherScreen(
     val dividerWidthPx = with(density) { dividerWidth.roundToPx() }
     val wifiConnected = rememberWifiConnected()
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
+    var appsLoaded by remember { mutableStateOf(false) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
     var splitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
@@ -437,6 +442,7 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
+        appsLoaded = true
         splitFraction = DEFAULT_SPLIT
         largeLeftSplit = DEFAULT_SPLIT
         largePaneOnLeft = true
@@ -462,6 +468,7 @@ private fun LauncherScreen(
             shortcutOne = leftApp
             repository.saveShortcutApp(1, leftApp!!.id)
         }
+
         if (
             shortcutSix == null &&
             shortcutSeven == null &&
@@ -478,6 +485,27 @@ private fun LauncherScreen(
                 .firstOrNull { it != null && it.id != leftApp?.id }
             rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                 ?: repository.clearPackage(Side.RIGHT)
+        }
+    }
+
+    LaunchedEffect(appsLoaded, shizukuService, paneResumeToken) {
+        if (!appsLoaded || shizukuService == null) return@LaunchedEffect
+        paneLaunchJob?.cancel()
+        paneLaunchJob = coroutineScope.launch {
+            val restoreLargePaneOnLeft = largePaneOnLeft
+            if (restoreLargePaneOnLeft && rightApp != null) {
+                setLargePaneOnLeft(false)
+                delay(400)
+                rightRefreshToken++
+                delay(1_000)
+                setLargePaneOnLeft(true)
+            } else if (!restoreLargePaneOnLeft && leftApp != null) {
+                setLargePaneOnLeft(true)
+                delay(400)
+                leftRefreshToken++
+                delay(1_000)
+                setLargePaneOnLeft(false)
+            }
         }
     }
 
