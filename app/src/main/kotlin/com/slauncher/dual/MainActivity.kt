@@ -19,8 +19,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,23 +68,21 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.delay
 import rikka.shizuku.Shizuku
 
-private const val MIN_SPLIT = 0.3f
-private const val MAX_SPLIT = 0.7f
+private const val MIN_SPLIT = 0.25f
+private const val MAX_SPLIT = 0.75f
 private const val DEFAULT_SPLIT = 0.7f
-private const val THREE_TO_TWO_SPLIT = 0.6f
+private const val CENTER_BAR_WIDTH_DP = 80
 private const val VIDEO_ASPECT_RATIO = 16f / 9f
-private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
 private fun calculateVideoSplitFraction(
     containerWidth: Int,
@@ -98,12 +95,7 @@ private fun calculateVideoSplitFraction(
 }
 
 private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
-    listOf(
-        THREE_TO_TWO_SPLIT,
-        1f - THREE_TO_TWO_SPLIT,
-        largeLeftSplit,
-        1f - largeLeftSplit,
-    )
+    listOf(largeLeftSplit, 1f - largeLeftSplit)
         .minBy { kotlin.math.abs(it - value) }
 
 class MainActivity : ComponentActivity() {
@@ -373,7 +365,8 @@ private fun LauncherScreen(
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val density = LocalDensity.current
-    val dividerWidthPx = with(density) { 20.dp.roundToPx() }
+    val centerBarWidth = CENTER_BAR_WIDTH_DP.dp
+    val centerBarWidthPx = with(density) { centerBarWidth.roundToPx() }
     val wifiConnected = rememberWifiConnected()
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
@@ -381,13 +374,8 @@ private fun LauncherScreen(
     var splitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
     var largeLeftSplit by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
     var largePaneOnLeft by remember { mutableStateOf(true) }
-    var videoSizedSplit by remember { mutableStateOf(true) }
     var refreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
-    var sidebarVisible by remember { mutableStateOf(true) }
-    var sidebarInteractionToken by remember { mutableIntStateOf(0) }
-    val dividerInteractionSource = remember { MutableInteractionSource() }
-    val dividerPressed by dividerInteractionSource.collectIsPressedAsState()
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -411,7 +399,6 @@ private fun LauncherScreen(
         splitFraction = DEFAULT_SPLIT
         largeLeftSplit = DEFAULT_SPLIT
         largePaneOnLeft = true
-        videoSizedSplit = true
         repository.saveSplitFraction(splitFraction)
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
@@ -456,24 +443,6 @@ private fun LauncherScreen(
     LaunchedEffect(selectingSide, selectingShortcut, drawerOpen, repository) {
         if (selectingSide != null || selectingShortcut != null || drawerOpen) {
             apps = repository.loadApps()
-        }
-    }
-
-    LaunchedEffect(
-        sidebarVisible,
-        sidebarInteractionToken,
-        selectingSide,
-        selectingShortcut,
-        drawerOpen,
-    ) {
-        if (
-            sidebarVisible &&
-            selectingSide == null &&
-            selectingShortcut == null &&
-            !drawerOpen
-        ) {
-            delay(SIDEBAR_AUTO_HIDE_MS)
-            sidebarVisible = false
         }
     }
 
@@ -670,9 +639,44 @@ private fun LauncherScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (sidebarVisible) {
                 AppSidebar(
-                    modifier = Modifier.zIndex(1f),
+                    modifier = Modifier
+                        .zIndex(1f)
+                        .offset {
+                            IntOffset(
+                                ((panesWidth - centerBarWidthPx) *
+                                        splitFraction).toInt(),
+                                0,
+                            )
+                        }
+                        .pointerInput(panesWidth, largeLeftSplit) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    splitFraction = (
+                                        splitFraction +
+                                            dragAmount /
+                                            (panesWidth - centerBarWidthPx)
+                                                .coerceAtLeast(1)
+                                                .toFloat()
+                                    ).coerceIn(MIN_SPLIT, MAX_SPLIT)
+                                },
+                                onDragEnd = {
+                                    splitFraction = snapSplitFraction(
+                                        splitFraction,
+                                        largeLeftSplit,
+                                    )
+                                    largePaneOnLeft = splitFraction >= 0.5f
+                                },
+                                onDragCancel = {
+                                    splitFraction = snapSplitFraction(
+                                        splitFraction,
+                                        largeLeftSplit,
+                                    )
+                                    largePaneOnLeft = splitFraction >= 0.5f
+                                },
+                            )
+                        },
                     shortcutOne = shortcutOne,
                     shortcutTwo = shortcutTwo,
                     shortcutFive = shortcutFive,
@@ -683,7 +687,6 @@ private fun LauncherScreen(
                     shortcutEight = shortcutEight,
                     shortcutNine = shortcutNine,
                     shortcutTen = shortcutTen,
-                    onInteraction = { sidebarInteractionToken++ },
                     onChooseShortcut = { selectingShortcut = it },
                     onActivateShortcut = { shortcut, selected ->
                     if (shortcut in setOf(1, 2, 5, 6, 8)) {
@@ -758,11 +761,9 @@ private fun LauncherScreen(
                     },
                     onRefreshPanes = { refreshToken++ },
                 )
-                }
                 Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .fillMaxSize(),
             ) {
                 if (!shizukuReady) {
                     Box(
@@ -803,14 +804,13 @@ private fun LauncherScreen(
                                 largeLeftSplit = calculateVideoSplitFraction(
                                     containerWidth = panesWidth,
                                     containerHeight = it.height.coerceAtLeast(1),
-                                    dividerWidth = dividerWidthPx,
+                                    dividerWidth = centerBarWidthPx,
                                 )
-                                val largeSplit = if (videoSizedSplit) {
+                                splitFraction = if (largePaneOnLeft) {
                                     largeLeftSplit
                                 } else {
-                                    THREE_TO_TWO_SPLIT
+                                    1f - largeLeftSplit
                                 }
-                                splitFraction = if (largePaneOnLeft) largeSplit else 1f - largeSplit
                             },
                     ) {
                         androidx.compose.runtime.key(
@@ -829,17 +829,8 @@ private fun LauncherScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .width(20.dp)
+                                .width(centerBarWidth)
                                 .fillMaxHeight()
-                                .clickable(
-                                    interactionSource = dividerInteractionSource,
-                                    indication = null,
-                                    onClick = {},
-                                )
-                                .background(
-                                    if (dividerPressed) Color(0x6638BDF8)
-                                    else Color(0x33000000),
-                                )
                                 .pointerInput(panesWidth) {
                                     detectHorizontalDragGestures(
                                         onHorizontalDrag = { change, dragAmount ->
@@ -847,7 +838,7 @@ private fun LauncherScreen(
                                             splitFraction = (
                                                 splitFraction +
                                                     dragAmount /
-                                                    (panesWidth - dividerWidthPx)
+                                                    (panesWidth - centerBarWidthPx)
                                                         .coerceAtLeast(1)
                                                         .toFloat()
                                             ).coerceIn(MIN_SPLIT, MAX_SPLIT)
@@ -858,9 +849,6 @@ private fun LauncherScreen(
                                                 largeLeftSplit,
                                             )
                                             largePaneOnLeft = splitFraction >= 0.5f
-                                            videoSizedSplit =
-                                                splitFraction == largeLeftSplit ||
-                                                    splitFraction == 1f - largeLeftSplit
                                         },
                                         onDragCancel = {
                                             splitFraction = snapSplitFraction(
@@ -868,25 +856,10 @@ private fun LauncherScreen(
                                                 largeLeftSplit,
                                             )
                                             largePaneOnLeft = splitFraction >= 0.5f
-                                            videoSizedSplit =
-                                                splitFraction == largeLeftSplit ||
-                                                    splitFraction == 1f - largeLeftSplit
                                         },
                                     )
                                 },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .height(72.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(
-                                        if (dividerPressed) Color.White
-                                        else Color(0xFF94A3B8),
-                                    ),
-                            )
-                        }
+                        )
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
@@ -906,22 +879,6 @@ private fun LauncherScreen(
                     }
                 }
             }
-            }
-            if (!sidebarVisible) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(28.dp)
-                        .fillMaxHeight()
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures { change, dragAmount ->
-                                if (dragAmount > 0) {
-                                    sidebarVisible = true
-                                    change.consume()
-                                }
-                            }
-                        },
-                )
             }
         }
     }
@@ -993,7 +950,6 @@ private fun AppSidebar(
     shortcutEight: InstalledApp?,
     shortcutNine: InstalledApp?,
     shortcutTen: InstalledApp?,
-    onInteraction: () -> Unit,
     onChooseShortcut: (Int) -> Unit,
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
@@ -1004,15 +960,9 @@ private fun AppSidebar(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .width(38.dp)
+            .width(CENTER_BAR_WIDTH_DP.dp)
             .background(Color(0xFF0C1320))
-            .padding(horizontal = 2.dp, vertical = 12.dp)
-            .pointerInteropFilter {
-                if (it.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                    onInteraction()
-                }
-                false
-            },
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
@@ -1053,7 +1003,7 @@ private fun AppSidebar(
         )
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(44.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1E293B))
                 .clickable(onClick = onRefreshPanes),
@@ -1098,7 +1048,7 @@ private fun AppSidebar(
         )
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(44.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1E293B))
                 .combinedClickable(
@@ -1128,7 +1078,7 @@ private fun SidebarAppSlot(
 ) {
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(44.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
             .then(
@@ -1146,7 +1096,7 @@ private fun SidebarAppSlot(
         if (app == null) {
             Text("+", color = accent, fontSize = 18.sp, fontWeight = FontWeight.Light)
         } else {
-            AppIcon(app = app, size = 24)
+            AppIcon(app = app, size = 32)
         }
     }
 }

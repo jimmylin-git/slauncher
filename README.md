@@ -1,14 +1,14 @@
 # SLauncher
 
-Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右兩側可各自選擇一般使用者 Launcher App，初始比例為 3:2，並可拖曳中線自由調整。
+Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右兩側可各自選擇一般使用者 Launcher App，並在大框 16:9 位於左側或右側之間切換。
 
 左側保留 6 個 App slot：前 4 個切換左框，後 2 個切換右框。短按已選 slot 會把 App 顯示到對應框，長按清除；清除後顯示 `+`。所有控制會在左側 bar 內等間距分配。
 
 左側 bar 底部提供垂直媒體音量控制、靜音鍵與 App Drawer。
 
-中線可在四種比例間拖曳切換：3:2 的左大右小、左小右大，以及大框完整 16:9 的左大右小、左小右大。側欄會覆蓋在框面上，不會因顯示或隱藏改變框的尺寸。縮放會透過 `VirtualDisplay.resize()` 原地套用，不重啟框內 App。左側另有 App Drawer；App picker 會包含有 Launcher icon 的系統 App（例如 YouTube），但不顯示 Service 或 hidden Activity。
+中線可在兩種比例間拖曳切換：16:9 大框在左側或右側；在 1920×720 螢幕上可完整呈現 1280×720。加寬至 80dp 的固定側欄放在兩框中間並取代分隔線，同步放大的 icon 不會遮擋小框。縮放會透過 `VirtualDisplay.resize()` 原地套用，不重啟框內 App。App picker 會包含有 Launcher icon 的系統 App（例如 YouTube），但不顯示 Service 或 hidden Activity。
 
-## Shizuku 3:2 模式
+## Shizuku 16:9 模式
 
 安裝並啟動 [Shizuku](https://shizuku.rikka.app/download/) 後，按 Launcher 上方的「連接 Shizuku」並允許權限。左右框各會建立一個 Virtual Display；選完 App 後，App 直接顯示在對應的框內，不需要再按外部雙視窗按鈕。
 
