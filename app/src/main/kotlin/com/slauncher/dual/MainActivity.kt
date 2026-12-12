@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -648,35 +651,35 @@ private fun LauncherScreen(
                                         splitFraction).toInt(),
                                 0,
                             )
-                        }
-                        .pointerInput(panesWidth, largeLeftSplit) {
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    splitFraction = (
-                                        splitFraction +
-                                            dragAmount /
-                                            (panesWidth - centerBarWidthPx)
-                                                .coerceAtLeast(1)
-                                                .toFloat()
-                                    ).coerceIn(MIN_SPLIT, MAX_SPLIT)
-                                },
-                                onDragEnd = {
-                                    splitFraction = snapSplitFraction(
-                                        splitFraction,
-                                        largeLeftSplit,
-                                    )
-                                    largePaneOnLeft = splitFraction >= 0.5f
-                                },
-                                onDragCancel = {
-                                    splitFraction = snapSplitFraction(
-                                        splitFraction,
-                                        largeLeftSplit,
-                                    )
-                                    largePaneOnLeft = splitFraction >= 0.5f
-                                },
-                            )
                         },
+                    dragHandleModifier = Modifier.pointerInput(panesWidth, largeLeftSplit) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                splitFraction = (
+                                    splitFraction +
+                                        dragAmount /
+                                        (panesWidth - centerBarWidthPx)
+                                            .coerceAtLeast(1)
+                                            .toFloat()
+                                ).coerceIn(MIN_SPLIT, MAX_SPLIT)
+                            },
+                            onDragEnd = {
+                                splitFraction = snapSplitFraction(
+                                    splitFraction,
+                                    largeLeftSplit,
+                                )
+                                largePaneOnLeft = splitFraction >= 0.5f
+                            },
+                            onDragCancel = {
+                                splitFraction = snapSplitFraction(
+                                    splitFraction,
+                                    largeLeftSplit,
+                                )
+                                largePaneOnLeft = splitFraction >= 0.5f
+                            },
+                        )
+                    },
                     shortcutOne = shortcutOne,
                     shortcutTwo = shortcutTwo,
                     shortcutFive = shortcutFive,
@@ -830,35 +833,7 @@ private fun LauncherScreen(
                         Box(
                             modifier = Modifier
                                 .width(centerBarWidth)
-                                .fillMaxHeight()
-                                .pointerInput(panesWidth) {
-                                    detectHorizontalDragGestures(
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            splitFraction = (
-                                                splitFraction +
-                                                    dragAmount /
-                                                    (panesWidth - centerBarWidthPx)
-                                                        .coerceAtLeast(1)
-                                                        .toFloat()
-                                            ).coerceIn(MIN_SPLIT, MAX_SPLIT)
-                                        },
-                                        onDragEnd = {
-                                            splitFraction = snapSplitFraction(
-                                                splitFraction,
-                                                largeLeftSplit,
-                                            )
-                                            largePaneOnLeft = splitFraction >= 0.5f
-                                        },
-                                        onDragCancel = {
-                                            splitFraction = snapSplitFraction(
-                                                splitFraction,
-                                                largeLeftSplit,
-                                            )
-                                            largePaneOnLeft = splitFraction >= 0.5f
-                                        },
-                                    )
-                                },
+                                .fillMaxHeight(),
                         )
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
@@ -940,6 +915,7 @@ private fun rememberWifiConnected(): Boolean {
 @Composable
 private fun AppSidebar(
     modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier = Modifier,
     shortcutOne: InstalledApp?,
     shortcutTwo: InstalledApp?,
     shortcutFive: InstalledApp?,
@@ -957,6 +933,12 @@ private fun AppSidebar(
     onOpenLeftFullscreen: () -> Unit,
     onRefreshPanes: () -> Unit,
 ) {
+    val drawerInteractionSource = remember { MutableInteractionSource() }
+    val refreshInteractionSource = remember { MutableInteractionSource() }
+    val drawerPressed by drawerInteractionSource.collectIsPressedAsState()
+    val refreshPressed by refreshInteractionSource.collectIsPressedAsState()
+    var dragHandlePressed by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -1005,8 +987,57 @@ private fun AppSidebar(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1E293B))
-                .clickable(onClick = onRefreshPanes),
+                .background(if (drawerPressed) Color(0xFF334155) else Color(0xFF1E293B))
+                .combinedClickable(
+                    interactionSource = drawerInteractionSource,
+                    indication = null,
+                    onClick = onOpenDrawer,
+                    onLongClick = onOpenLeftFullscreen,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White),
+            )
+        }
+        Box(
+            modifier = dragHandleModifier
+                .width(48.dp)
+                .height(32.dp)
+                .pointerInteropFilter { event ->
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            dragHandlePressed = true
+                        }
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL,
+                        -> dragHandlePressed = false
+                    }
+                    false
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(if (dragHandlePressed) 6.dp else 4.dp)
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (dragHandlePressed) Color(0xFF38BDF8) else Color.White),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (refreshPressed) Color(0xFF334155) else Color(0xFF1E293B))
+                .clickable(
+                    interactionSource = refreshInteractionSource,
+                    indication = null,
+                    onClick = onRefreshPanes,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text("↻", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -1046,24 +1077,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(10) },
             onActivate = { onActivateShortcut(10, it) },
         )
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1E293B))
-                .combinedClickable(
-                    onClick = onOpenDrawer,
-                    onLongClick = onOpenLeftFullscreen,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(Color.White),
-            )
-        }
     }
 }
 
