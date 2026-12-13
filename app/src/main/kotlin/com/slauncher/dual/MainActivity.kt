@@ -90,6 +90,7 @@ private const val DEFAULT_SPLIT = 0.7f
 private const val CENTER_BAR_WIDTH_DP = 68
 private const val DIVIDER_WIDTH_DP = 5
 private const val VIDEO_ASPECT_RATIO = 16f / 9f
+private const val SMALL_PANE_ASPECT_RATIO = 8f / 9f
 private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
 private fun calculateVideoSplitFraction(
@@ -108,19 +109,17 @@ private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
 
 private fun mirroredDisplaySize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> {
     if (viewWidth <= 0 || viewHeight <= 0) return 1 to 1
-    return (viewHeight * VIDEO_ASPECT_RATIO).roundToInt().coerceAtLeast(1) to viewHeight
+    val aspectRatio = if (viewWidth.toFloat() / viewHeight >= 1.5f) {
+        VIDEO_ASPECT_RATIO
+    } else {
+        SMALL_PANE_ASPECT_RATIO
+    }
+    return (viewHeight * aspectRatio).roundToInt().coerceAtLeast(1) to viewHeight
 }
 
 private fun candidateDisplaySizes(viewWidth: Int, viewHeight: Int): List<Pair<Int, Int>> {
     val full = mirroredDisplaySize(viewWidth, viewHeight)
-    if (viewWidth.toFloat() / viewHeight.coerceAtLeast(1) >= 1.5f) return listOf(full)
-    return listOf(
-        full,
-        1120 to full.second,
-        960 to full.second,
-        800 to full.second,
-        640 to full.second,
-    ).distinct()
+    return listOf(full)
 }
 
 private fun hasSolidBlackBorder(bitmap: android.graphics.Bitmap): Boolean {
@@ -449,6 +448,23 @@ private fun LauncherScreen(
         repository.savePackage(side, app.id)
     }
 
+    fun openOrExpandPane(side: Side) {
+        val sideIsLarge = when (side) {
+            Side.LEFT -> largePaneOnLeft
+            Side.RIGHT -> !largePaneOnLeft
+        }
+        if (!sideIsLarge) {
+            largePaneOnLeft = side == Side.LEFT
+            splitFraction = if (largePaneOnLeft) largeLeftSplit else 1f - largeLeftSplit
+            return
+        }
+        val app = when (side) {
+            Side.LEFT -> leftApp
+            Side.RIGHT -> rightApp
+        }
+        app?.let(onOpenFullscreen)
+    }
+
     LaunchedEffect(
         sidebarVisible,
         sidebarInteractionToken,
@@ -764,10 +780,10 @@ private fun LauncherScreen(
                     },
                     onOpenDrawer = { drawerOpen = true },
                     onOpenLeftFullscreen = {
-                        leftApp?.let(onOpenFullscreen)
+                        openOrExpandPane(Side.LEFT)
                     },
                     onOpenRightFullscreen = {
-                        rightApp?.let(onOpenFullscreen)
+                        openOrExpandPane(Side.RIGHT)
                     },
                     onRefreshLeft = {
                         leftRefreshToken++
