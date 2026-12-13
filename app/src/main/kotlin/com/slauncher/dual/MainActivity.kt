@@ -464,7 +464,7 @@ private fun LauncherScreen(
         try {
             if (!targetIsLarge) {
                 setLargePaneOnLeft(side == Side.LEFT)
-                delay(800)
+                delay(1_500)
             }
             when (side) {
                 Side.LEFT -> leftRefreshToken++
@@ -487,7 +487,7 @@ private fun LauncherScreen(
             try {
                 if (!targetIsLarge) {
                     setLargePaneOnLeft(side == Side.LEFT)
-                    delay(800)
+                    delay(1_500)
                 }
                 when (side) {
                     Side.LEFT -> leftApp = app
@@ -503,21 +503,8 @@ private fun LauncherScreen(
         }
     }
 
-    fun openOrExpandPane(side: Side) {
-        val sideIsLarge = when (side) {
-            Side.LEFT -> largePaneOnLeft
-            Side.RIGHT -> !largePaneOnLeft
-        }
-        if (!sideIsLarge) {
-            setLargePaneOnLeft(side == Side.LEFT)
-            return
-        }
-
-        val app = when (side) {
-            Side.LEFT -> leftApp
-            Side.RIGHT -> rightApp
-        }
-        app?.let(onOpenFullscreen)
+    fun toggleLargePane() {
+        setLargePaneOnLeft(!largePaneOnLeft)
     }
 
     LaunchedEffect(shizukuService, paneResumeToken) {
@@ -851,12 +838,7 @@ private fun LauncherScreen(
                     }
                     },
                     onOpenDrawer = { drawerOpen = true },
-                    onOpenLeftFullscreen = {
-                        openOrExpandPane(Side.LEFT)
-                    },
-                    onOpenRightFullscreen = {
-                        openOrExpandPane(Side.RIGHT)
-                    },
+                    onToggleLargePane = ::toggleLargePane,
                     onRefreshLeft = {
                         paneLaunchJob?.cancel()
                         paneLaunchJob = coroutineScope.launch { refreshSmallPane(Side.LEFT) }
@@ -1097,19 +1079,16 @@ private fun AppSidebar(
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
-    onOpenLeftFullscreen: () -> Unit,
-    onOpenRightFullscreen: () -> Unit,
+    onToggleLargePane: () -> Unit,
     onRefreshLeft: () -> Unit,
     onRefreshRight: () -> Unit,
 ) {
     val drawerInteractionSource = remember { MutableInteractionSource() }
-    val leftFullscreenInteractionSource = remember { MutableInteractionSource() }
-    val rightFullscreenInteractionSource = remember { MutableInteractionSource() }
+    val toggleInteractionSource = remember { MutableInteractionSource() }
     val leftRefreshInteractionSource = remember { MutableInteractionSource() }
     val rightRefreshInteractionSource = remember { MutableInteractionSource() }
     val drawerPressed by drawerInteractionSource.collectIsPressedAsState()
-    val leftFullscreenPressed by leftFullscreenInteractionSource.collectIsPressedAsState()
-    val rightFullscreenPressed by rightFullscreenInteractionSource.collectIsPressedAsState()
+    val togglePressed by toggleInteractionSource.collectIsPressedAsState()
     val leftRefreshPressed by leftRefreshInteractionSource.collectIsPressedAsState()
     val rightRefreshPressed by rightRefreshInteractionSource.collectIsPressedAsState()
 
@@ -1166,12 +1145,6 @@ private fun AppSidebar(
             onClear = { onClearShortcut(3) },
             onActivate = { onActivateShortcut(3, it) },
         )
-        FullscreenButton(
-            pressed = leftFullscreenPressed,
-            interactionSource = leftFullscreenInteractionSource,
-            accent = Color(0xFF38BDF8),
-            onClick = onOpenLeftFullscreen,
-        )
         Box(
             modifier = Modifier
                 .size(50.dp)
@@ -1194,10 +1167,10 @@ private fun AppSidebar(
             )
         }
         FullscreenButton(
-            pressed = rightFullscreenPressed,
-            interactionSource = rightFullscreenInteractionSource,
-            accent = Color(0xFFF97316),
-            onClick = onOpenRightFullscreen,
+            pressed = togglePressed,
+            interactionSource = toggleInteractionSource,
+            accent = Color.White,
+            onClick = onToggleLargePane,
         )
         SidebarAppSlot(
             app = shortcutSix,
@@ -1259,7 +1232,7 @@ private fun FullscreenButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text("⛶", color = accent, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("⇄", color = accent, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     }
 }
 
