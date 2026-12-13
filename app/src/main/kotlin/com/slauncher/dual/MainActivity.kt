@@ -464,13 +464,13 @@ private fun LauncherScreen(
         try {
             if (!targetIsLarge) {
                 setLargePaneOnLeft(side == Side.LEFT)
-                delay(1_500)
+                delay(800)
             }
             when (side) {
                 Side.LEFT -> leftRefreshToken++
                 Side.RIGHT -> rightRefreshToken++
             }
-            if (!targetIsLarge) delay(1_200)
+            if (!targetIsLarge) delay(1_500)
         } finally {
             if (!targetIsLarge) setLargePaneOnLeft(originalLargePaneOnLeft)
         }
@@ -487,7 +487,7 @@ private fun LauncherScreen(
             try {
                 if (!targetIsLarge) {
                     setLargePaneOnLeft(side == Side.LEFT)
-                    delay(1_500)
+                    delay(800)
                 }
                 when (side) {
                     Side.LEFT -> leftApp = app
@@ -495,7 +495,7 @@ private fun LauncherScreen(
                 }
                 repository.savePackage(side, app.id)
                 if (!targetIsLarge) {
-                    delay(1_200)
+                    delay(1_500)
                 }
             } finally {
                 if (!targetIsLarge) setLargePaneOnLeft(originalLargePaneOnLeft)
