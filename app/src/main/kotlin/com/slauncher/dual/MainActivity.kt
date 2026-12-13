@@ -55,7 +55,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -78,16 +77,14 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
+import kotlin.math.roundToInt
 
 private const val MIN_SPLIT = 0.25f
 private const val MAX_SPLIT = 0.75f
 private const val DEFAULT_SPLIT = 0.7f
 private const val CENTER_BAR_WIDTH_DP = 105
-private const val DIVIDER_WIDTH_DP = 25
+private const val DIVIDER_WIDTH_DP = 30
 private const val VIDEO_ASPECT_RATIO = 16f / 9f
 
 private fun calculateVideoSplitFraction(
@@ -104,11 +101,15 @@ private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
     listOf(largeLeftSplit, 1f - largeLeftSplit)
         .minBy { kotlin.math.abs(it - value) }
 
+private fun mirroredDisplaySize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> {
+    if (viewWidth <= 0 || viewHeight <= 0) return 1 to 1
+    return (viewHeight * VIDEO_ASPECT_RATIO).roundToInt().coerceAtLeast(1) to viewHeight
+}
+
 class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
     private var privilegedService: IShizukuLauncherService? = null
     private var shizukuReady by mutableStateOf(false)
-    private var paneResumeToken by mutableIntStateOf(0)
     private var shizukuPermissionRequested = false
     private var shizukuLaunchAttempted = false
     private var homeSettingsOpened = false
@@ -185,7 +186,6 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     shizukuReady = shizukuReady,
                     shizukuService = if (shizukuReady) privilegedService else null,
-                    paneResumeToken = paneResumeToken,
                     onOpenFullscreen = ::openAppFullscreen,
                 )
             }
@@ -199,7 +199,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        paneResumeToken++
         recoveryHandler.removeCallbacks(recoverLauncher)
         if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
             val unexpectedEscape = recoverAfterUnexpectedPause
@@ -371,18 +370,15 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
     shizukuService: IShizukuLauncherService?,
-    paneResumeToken: Int,
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val centerBarWidth = CENTER_BAR_WIDTH_DP.dp
     val dividerWidth = DIVIDER_WIDTH_DP.dp
     val dividerWidthPx = with(density) { dividerWidth.roundToPx() }
     val wifiConnected = rememberWifiConnected()
     var apps by remember { mutableStateOf(emptyList<InstalledApp>()) }
-    var appsLoaded by remember { mutableStateOf(false) }
     var leftApp by remember { mutableStateOf<InstalledApp?>(null) }
     var rightApp by remember { mutableStateOf<InstalledApp?>(null) }
     var splitFraction by remember { mutableFloatStateOf(DEFAULT_SPLIT) }
@@ -398,42 +394,15 @@ private fun LauncherScreen(
     var shortcutOne by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutTwo by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutThree by remember { mutableStateOf<InstalledApp?>(null) }
-    var shortcutFour by remember { mutableStateOf<InstalledApp?>(null) }
-    var shortcutFive by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutSix by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutSeven by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutEight by remember { mutableStateOf<InstalledApp?>(null) }
-    var shortcutNine by remember { mutableStateOf<InstalledApp?>(null) }
-    var shortcutTen by remember { mutableStateOf<InstalledApp?>(null) }
-    var paneLaunchJob by remember { mutableStateOf<Job?>(null) }
-
-    fun setLargePaneOnLeft(value: Boolean) {
-        largePaneOnLeft = value
-        splitFraction = if (value) largeLeftSplit else 1f - largeLeftSplit
-    }
-
     fun launchPaneApp(side: Side, app: InstalledApp) {
-        paneLaunchJob?.cancel()
-        paneLaunchJob = coroutineScope.launch {
-            val targetIsLarge = when (side) {
-                Side.LEFT -> largePaneOnLeft
-                Side.RIGHT -> !largePaneOnLeft
-            }
-            val restoreLargePaneOnLeft = largePaneOnLeft
-            if (!targetIsLarge) {
-                setLargePaneOnLeft(side == Side.LEFT)
-                delay(400)
-            }
-            when (side) {
-                Side.LEFT -> leftApp = app
-                Side.RIGHT -> rightApp = app
-            }
-            repository.savePackage(side, app.id)
-            if (!targetIsLarge) {
-                delay(1_000)
-                setLargePaneOnLeft(restoreLargePaneOnLeft)
-            }
+        when (side) {
+            Side.LEFT -> leftApp = app
+            Side.RIGHT -> rightApp = app
         }
+        repository.savePackage(side, app.id)
     }
 
     LaunchedEffect(repository) {
@@ -442,7 +411,6 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        appsLoaded = true
         splitFraction = DEFAULT_SPLIT
         largeLeftSplit = DEFAULT_SPLIT
         largePaneOnLeft = true
@@ -450,19 +418,13 @@ private fun LauncherScreen(
         shortcutOne = apps.firstOrNull { it.id == repository.shortcutApp(1) }
         shortcutTwo = apps.firstOrNull { it.id == repository.shortcutApp(2) }
         shortcutThree = apps.firstOrNull { it.id == repository.shortcutApp(3) }
-        shortcutFour = apps.firstOrNull { it.id == repository.shortcutApp(4) }
-        shortcutFive = apps.firstOrNull { it.id == repository.shortcutApp(5) }
         shortcutSix = apps.firstOrNull { it.id == repository.shortcutApp(6) }
         shortcutSeven = apps.firstOrNull { it.id == repository.shortcutApp(7) }
         shortcutEight = apps.firstOrNull { it.id == repository.shortcutApp(8) }
-        shortcutNine = apps.firstOrNull { it.id == repository.shortcutApp(9) }
-        shortcutTen = apps.firstOrNull { it.id == repository.shortcutApp(10) }
         if (
             shortcutOne == null &&
             shortcutTwo == null &&
             shortcutThree == null &&
-            shortcutFour == null &&
-            shortcutFive == null &&
             leftApp != null
         ) {
             shortcutOne = leftApp
@@ -473,39 +435,16 @@ private fun LauncherScreen(
             shortcutSix == null &&
             shortcutSeven == null &&
             shortcutEight == null &&
-            shortcutNine == null &&
-            shortcutTen == null &&
             rightApp != null
         ) {
             shortcutSix = rightApp
             repository.saveShortcutApp(6, rightApp!!.id)
         }
         if (leftApp?.id == rightApp?.id && leftApp != null) {
-            rightApp = listOf(shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen)
+            rightApp = listOf(shortcutSix, shortcutSeven, shortcutEight)
                 .firstOrNull { it != null && it.id != leftApp?.id }
             rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                 ?: repository.clearPackage(Side.RIGHT)
-        }
-    }
-
-    LaunchedEffect(appsLoaded, shizukuService, paneResumeToken) {
-        if (!appsLoaded || shizukuService == null) return@LaunchedEffect
-        paneLaunchJob?.cancel()
-        paneLaunchJob = coroutineScope.launch {
-            val restoreLargePaneOnLeft = largePaneOnLeft
-            if (restoreLargePaneOnLeft && rightApp != null) {
-                setLargePaneOnLeft(false)
-                delay(400)
-                rightRefreshToken++
-                delay(1_000)
-                setLargePaneOnLeft(true)
-            } else if (!restoreLargePaneOnLeft && leftApp != null) {
-                setLargePaneOnLeft(true)
-                delay(400)
-                leftRefreshToken++
-                delay(1_000)
-                setLargePaneOnLeft(false)
-            }
         }
     }
 
@@ -546,15 +485,15 @@ private fun LauncherScreen(
                             android.widget.Toast.LENGTH_LONG,
                         ).show()
                     }
-                    val leftShortcut = shortcut in 1..5
+                    val leftShortcut = shortcut in 1..3
                     val targetSide = if (leftShortcut) Side.LEFT else Side.RIGHT
                     val otherApp = if (targetSide == Side.LEFT) rightApp else leftApp
                     if (otherApp?.id == selected.id) {
                         val replacement = if (targetSide == Side.LEFT) {
-                            listOf(shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen)
+                            listOf(shortcutSix, shortcutSeven, shortcutEight)
                                 .firstOrNull { it != null && it.id != selected.id }
                         } else {
-                            listOf(shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive)
+                            listOf(shortcutOne, shortcutTwo, shortcutThree)
                                 .firstOrNull { it != null && it.id != selected.id }
                         }
                         if (replacement == null) {
@@ -577,13 +516,9 @@ private fun LauncherScreen(
                         1 -> shortcutOne = selected
                         2 -> shortcutTwo = selected
                         3 -> shortcutThree = selected
-                        4 -> shortcutFour = selected
-                        5 -> shortcutFive = selected
                         6 -> shortcutSix = selected
                         7 -> shortcutSeven = selected
                         8 -> shortcutEight = selected
-                        9 -> shortcutNine = selected
-                        else -> shortcutTen = selected
                     }
                     repository.saveShortcutApp(shortcut, selected.id)
                     if (targetSide == Side.LEFT) {
@@ -609,10 +544,10 @@ private fun LauncherScreen(
                 }
                 if (duplicated) {
                     val replacement = if (side == Side.LEFT) {
-                        listOf(shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen)
+                        listOf(shortcutSix, shortcutSeven, shortcutEight)
                             .firstOrNull { it != null && it.id != selected.id }
                     } else {
-                        listOf(shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive)
+                        listOf(shortcutOne, shortcutTwo, shortcutThree)
                             .firstOrNull { it != null && it.id != selected.id }
                     }
                     if (replacement == null) {
@@ -637,14 +572,10 @@ private fun LauncherScreen(
                         val shortcutIndex = when {
                             shortcutOne?.id == selected.id ||
                                 shortcutTwo?.id == selected.id ||
-                                shortcutThree?.id == selected.id ||
-                                shortcutFour?.id == selected.id ||
-                                shortcutFive?.id == selected.id -> 0
+                            shortcutThree?.id == selected.id -> 0
                             shortcutOne == null -> 1
                             shortcutTwo == null -> 2
                             shortcutThree == null -> 3
-                            shortcutFour == null -> 4
-                            shortcutFive == null -> 5
                             shortcutOne?.id == previousPaneApp?.id -> 1
                             else -> 2
                         }
@@ -652,8 +583,6 @@ private fun LauncherScreen(
                             1 -> shortcutOne = selected
                             2 -> shortcutTwo = selected
                             3 -> shortcutThree = selected
-                            4 -> shortcutFour = selected
-                            5 -> shortcutFive = selected
                         }
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
@@ -664,14 +593,10 @@ private fun LauncherScreen(
                         val shortcutIndex = when {
                             shortcutSix?.id == selected.id ||
                                 shortcutSeven?.id == selected.id ||
-                                shortcutEight?.id == selected.id ||
-                                shortcutNine?.id == selected.id ||
-                                shortcutTen?.id == selected.id -> 0
+                            shortcutEight?.id == selected.id -> 0
                             shortcutSix == null -> 6
                             shortcutSeven == null -> 7
                             shortcutEight == null -> 8
-                            shortcutNine == null -> 9
-                            shortcutTen == null -> 10
                             shortcutSix?.id == previousPaneApp?.id -> 6
                             else -> 7
                         }
@@ -679,8 +604,6 @@ private fun LauncherScreen(
                             6 -> shortcutSix = selected
                             7 -> shortcutSeven = selected
                             8 -> shortcutEight = selected
-                            9 -> shortcutNine = selected
-                            10 -> shortcutTen = selected
                         }
                         if (shortcutIndex != 0) {
                             repository.saveShortcutApp(shortcutIndex, selected.id)
@@ -707,25 +630,18 @@ private fun LauncherScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 AppSidebar(
                     modifier = Modifier.zIndex(1f),
-                    dividerModifier = Modifier
-                        .zIndex(1f)
-                        .align(Alignment.CenterEnd),
                     shortcutOne = shortcutOne,
                     shortcutTwo = shortcutTwo,
-                    shortcutFive = shortcutFive,
                     shortcutThree = shortcutThree,
-                    shortcutFour = shortcutFour,
                     shortcutSix = shortcutSix,
                     shortcutSeven = shortcutSeven,
                     shortcutEight = shortcutEight,
-                    shortcutNine = shortcutNine,
-                    shortcutTen = shortcutTen,
                     onChooseShortcut = { selectingShortcut = it },
                     onActivateShortcut = { shortcut, selected ->
-                    if (shortcut in 1..5) {
+                    if (shortcut in 1..3) {
                         if (rightApp?.id == selected.id) {
                             val replacement = listOf(
-                                shortcutSix, shortcutSeven, shortcutEight, shortcutNine, shortcutTen
+                                shortcutSix, shortcutSeven, shortcutEight
                             )
                                 .firstOrNull { it != null && it.id != selected.id }
                             if (replacement == null) {
@@ -742,7 +658,7 @@ private fun LauncherScreen(
                         launchPaneApp(Side.LEFT, selected)
                     } else if (leftApp?.id == selected.id) {
                         val replacement = listOf(
-                            shortcutOne, shortcutTwo, shortcutThree, shortcutFour, shortcutFive
+                            shortcutOne, shortcutTwo, shortcutThree
                         )
                             .firstOrNull { it != null && it.id != selected.id }
                         if (replacement == null) {
@@ -765,22 +681,19 @@ private fun LauncherScreen(
                         1 -> shortcutOne.also { shortcutOne = null }
                         2 -> shortcutTwo.also { shortcutTwo = null }
                         3 -> shortcutThree.also { shortcutThree = null }
-                        4 -> shortcutFour.also { shortcutFour = null }
-                        5 -> shortcutFive.also { shortcutFive = null }
                         6 -> shortcutSix.also { shortcutSix = null }
                         7 -> shortcutSeven.also { shortcutSeven = null }
                         8 -> shortcutEight.also { shortcutEight = null }
-                        9 -> shortcutNine.also { shortcutNine = null }
-                        else -> shortcutTen.also { shortcutTen = null }
+                        else -> null
                     }
                     repository.clearShortcutApp(shortcut)
-                    val wasLeftShortcut = shortcut in 1..5
+                    val wasLeftShortcut = shortcut in 1..3
                     if (wasLeftShortcut && removed?.id == leftApp?.id) {
-                        leftApp = shortcutOne ?: shortcutTwo ?: shortcutThree ?: shortcutFour ?: shortcutFive
+                        leftApp = shortcutOne ?: shortcutTwo ?: shortcutThree
                         leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
                             ?: repository.clearPackage(Side.LEFT)
                     } else if (!wasLeftShortcut && removed?.id == rightApp?.id) {
-                        rightApp = shortcutSix ?: shortcutSeven ?: shortcutEight ?: shortcutNine ?: shortcutTen
+                        rightApp = shortcutSix ?: shortcutSeven ?: shortcutEight
                         rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
                             ?: repository.clearPackage(Side.RIGHT)
                     }
@@ -792,13 +705,17 @@ private fun LauncherScreen(
                     onOpenRightFullscreen = {
                         rightApp?.let(onOpenFullscreen)
                     },
-                    onRefreshLeft = { leftRefreshToken++ },
-                    onRefreshRight = { rightRefreshToken++ },
+                    onRefreshLeft = {
+                        leftRefreshToken++
+                    },
+                    onRefreshRight = {
+                        rightRefreshToken++
+                    },
                 )
                 Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = centerBarWidth),
+                    .padding(start = centerBarWidth),
             ) {
                 if (!shizukuReady) {
                     Box(
@@ -1003,17 +920,12 @@ private fun rememberWifiConnected(): Boolean {
 @Composable
 private fun AppSidebar(
     modifier: Modifier = Modifier,
-    dividerModifier: Modifier = Modifier,
     shortcutOne: InstalledApp?,
     shortcutTwo: InstalledApp?,
-    shortcutFive: InstalledApp?,
     shortcutThree: InstalledApp?,
-    shortcutFour: InstalledApp?,
     shortcutSix: InstalledApp?,
     shortcutSeven: InstalledApp?,
     shortcutEight: InstalledApp?,
-    shortcutNine: InstalledApp?,
-    shortcutTen: InstalledApp?,
     onChooseShortcut: (Int) -> Unit,
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
@@ -1023,12 +935,14 @@ private fun AppSidebar(
     onRefreshLeft: () -> Unit,
     onRefreshRight: () -> Unit,
 ) {
-    val leftDrawerInteractionSource = remember { MutableInteractionSource() }
-    val rightDrawerInteractionSource = remember { MutableInteractionSource() }
+    val drawerInteractionSource = remember { MutableInteractionSource() }
+    val leftFullscreenInteractionSource = remember { MutableInteractionSource() }
+    val rightFullscreenInteractionSource = remember { MutableInteractionSource() }
     val leftRefreshInteractionSource = remember { MutableInteractionSource() }
     val rightRefreshInteractionSource = remember { MutableInteractionSource() }
-    val leftDrawerPressed by leftDrawerInteractionSource.collectIsPressedAsState()
-    val rightDrawerPressed by rightDrawerInteractionSource.collectIsPressedAsState()
+    val drawerPressed by drawerInteractionSource.collectIsPressedAsState()
+    val leftFullscreenPressed by leftFullscreenInteractionSource.collectIsPressedAsState()
+    val rightFullscreenPressed by rightFullscreenInteractionSource.collectIsPressedAsState()
     val leftRefreshPressed by leftRefreshInteractionSource.collectIsPressedAsState()
     val rightRefreshPressed by rightRefreshInteractionSource.collectIsPressedAsState()
 
@@ -1079,32 +993,23 @@ private fun AppSidebar(
             onClear = { onClearShortcut(3) },
             onActivate = { onActivateShortcut(3, it) },
         )
-        SidebarAppSlot(
-            app = shortcutFour,
+        FullscreenButton(
+            pressed = leftFullscreenPressed,
+            interactionSource = leftFullscreenInteractionSource,
             accent = Color(0xFF38BDF8),
-            onChoose = { onChooseShortcut(4) },
-            onClear = { onClearShortcut(4) },
-            onActivate = { onActivateShortcut(4, it) },
-        )
-        SidebarAppSlot(
-            app = shortcutFive,
-            accent = Color(0xFF38BDF8),
-            onChoose = { onChooseShortcut(5) },
-            onClear = { onClearShortcut(5) },
-            onActivate = { onActivateShortcut(5, it) },
+            onClick = onOpenLeftFullscreen,
         )
         Box(
             modifier = Modifier
                 .size(60.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
-                    if (leftDrawerPressed) Color(0xFF334155) else Color(0xFF1E293B),
+                    if (drawerPressed) Color(0xFF334155) else Color(0xFF1E293B),
                 )
-                .combinedClickable(
-                    interactionSource = leftDrawerInteractionSource,
+                .clickable(
+                    interactionSource = drawerInteractionSource,
                     indication = null,
                     onClick = onOpenDrawer,
-                    onLongClick = onOpenLeftFullscreen,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -1115,90 +1020,73 @@ private fun AppSidebar(
                     .background(Color.White),
             )
         }
-        }
-        Column(
-            modifier = dividerModifier
-                .fillMaxHeight()
-                .width(CENTER_BAR_WIDTH_DP.dp)
-                .background(Color(0xFF0C1320))
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (rightRefreshPressed) Color(0xFF7C2D12) else Color(0xFF1E293B),
-                    )
-                    .clickable(
-                        interactionSource = rightRefreshInteractionSource,
-                        indication = null,
-                        onClick = onRefreshRight,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("↻", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            }
-            SidebarAppSlot(
-                app = shortcutSix,
-                accent = Color(0xFFF97316),
-                onChoose = { onChooseShortcut(6) },
-                onClear = { onClearShortcut(6) },
-                onActivate = { onActivateShortcut(6, it) },
-            )
-            SidebarAppSlot(
-                app = shortcutSeven,
-                accent = Color(0xFFF97316),
-                onChoose = { onChooseShortcut(7) },
-                onClear = { onClearShortcut(7) },
-                onActivate = { onActivateShortcut(7, it) },
-            )
-            SidebarAppSlot(
-                app = shortcutEight,
-                accent = Color(0xFFF97316),
-                onChoose = { onChooseShortcut(8) },
-                onClear = { onClearShortcut(8) },
-                onActivate = { onActivateShortcut(8, it) },
-            )
-            SidebarAppSlot(
-                app = shortcutNine,
-                accent = Color(0xFFF97316),
-                onChoose = { onChooseShortcut(9) },
-                onClear = { onClearShortcut(9) },
-                onActivate = { onActivateShortcut(9, it) },
-            )
-            SidebarAppSlot(
-                app = shortcutTen,
-                accent = Color(0xFFF97316),
-                onChoose = { onChooseShortcut(10) },
-                onClear = { onClearShortcut(10) },
-                onActivate = { onActivateShortcut(10, it) },
-            )
-            Box(
-                modifier = Modifier
-                    .size(60.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (rightDrawerPressed) Color(0xFF7C2D12) else Color(0xFF1E293B),
-                    )
-                    .combinedClickable(
-                        interactionSource = rightDrawerInteractionSource,
-                        indication = null,
-                        onClick = onOpenDrawer,
-                        onLongClick = onOpenRightFullscreen,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(11.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(Color.White),
+        FullscreenButton(
+            pressed = rightFullscreenPressed,
+            interactionSource = rightFullscreenInteractionSource,
+            accent = Color(0xFFF97316),
+            onClick = onOpenRightFullscreen,
+        )
+        SidebarAppSlot(
+            app = shortcutSix,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(6) },
+            onClear = { onClearShortcut(6) },
+            onActivate = { onActivateShortcut(6, it) },
+        )
+        SidebarAppSlot(
+            app = shortcutSeven,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(7) },
+            onClear = { onClearShortcut(7) },
+            onActivate = { onActivateShortcut(7, it) },
+        )
+        SidebarAppSlot(
+            app = shortcutEight,
+            accent = Color(0xFFF97316),
+            onChoose = { onChooseShortcut(8) },
+            onClear = { onClearShortcut(8) },
+            onActivate = { onActivateShortcut(8, it) },
+        )
+        Box(
+            modifier = Modifier
+                .size(60.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (rightRefreshPressed) Color(0xFF7C2D12) else Color(0xFF1E293B),
                 )
-            }
+                .clickable(
+                    interactionSource = rightRefreshInteractionSource,
+                    indication = null,
+                    onClick = onRefreshRight,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("↻", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         }
+        }
+    }
+}
+
+@Composable
+private fun FullscreenButton(
+    pressed: Boolean,
+    interactionSource: MutableInteractionSource,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(60.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (pressed) accent.copy(alpha = 0.35f) else Color(0xFF1E293B))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("⛶", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1388,6 +1276,12 @@ private fun MirroredAppSurface(
                     super.performClick()
                     return true
                 }
+
+                override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                    super.onSizeChanged(w, h, oldw, oldh)
+                    val displaySize = mirroredDisplaySize(w, h)
+                    holder.setFixedSize(displaySize.first, displaySize.second)
+                }
             }.apply {
                 isClickable = true
             }
@@ -1401,11 +1295,15 @@ private fun MirroredAppSurface(
                 if (displayId >= 0 && surfaceView.holder.surface.isValid) {
                     worker.execute {
                         runCatching {
+                            val displaySize = mirroredDisplaySize(
+                                surfaceView.width,
+                                surfaceView.height,
+                            )
                             val newDisplayId = service.restartMirroredApp(
                                 displayId,
                                 surfaceView.holder.surface,
-                                surfaceView.width,
-                                surfaceView.height,
+                                displaySize.first,
+                                displaySize.second,
                                 context.resources.displayMetrics.densityDpi,
                             )
                             displayId = newDisplayId
@@ -1433,12 +1331,16 @@ private fun MirroredAppSurface(
                 startPending = true
                 val generation = surfaceGeneration
                 worker.execute {
+                    val displaySize = mirroredDisplaySize(
+                        surfaceView.width,
+                        surfaceView.height,
+                    )
                     val result = runCatching {
                         service.startMirroredApp(
                             holder.surface,
                             app.id,
-                            width,
-                            height,
+                            displaySize.first,
+                            displaySize.second,
                             context.resources.displayMetrics.densityDpi,
                         )
                     }
@@ -1503,10 +1405,14 @@ private fun MirroredAppSurface(
                     resizeTask = worker.schedule(
                         {
                             runCatching {
+                                val displaySize = mirroredDisplaySize(
+                                    surfaceView.width,
+                                    surfaceView.height,
+                                )
                                 service.resizeMirroredApp(
                                     displayId,
-                                    width,
-                                    height,
+                                    displaySize.first,
+                                    displaySize.second,
                                     context.resources.displayMetrics.densityDpi,
                                 )
                                 service.setMirroredSurface(displayId, holder.surface)
@@ -1532,8 +1438,17 @@ private fun MirroredAppSurface(
                 if (displayId < 0) return@setOnTouchListener true
                 val pointerCount = event.pointerCount.coerceAtMost(5)
                 val pointerIds = IntArray(pointerCount) { event.getPointerId(it) }
-                val xs = IntArray(pointerCount) { event.getX(it).toInt() }
-                val ys = IntArray(pointerCount) { event.getY(it).toInt() }
+                val displaySize = mirroredDisplaySize(surfaceView.width, surfaceView.height)
+                val xs = IntArray(pointerCount) {
+                    (event.getX(it) / surfaceView.width.toFloat() * displaySize.first)
+                        .roundToInt()
+                        .coerceIn(0, displaySize.first - 1)
+                }
+                val ys = IntArray(pointerCount) {
+                    (event.getY(it) / surfaceView.height.toFloat() * displaySize.second)
+                        .roundToInt()
+                        .coerceIn(0, displaySize.second - 1)
+                }
                 val action = event.action
                 worker.execute {
                     runCatching {
