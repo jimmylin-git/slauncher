@@ -80,7 +80,10 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import rikka.shizuku.Shizuku
 import kotlin.math.roundToInt
 
@@ -151,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: LauncherRepository
     private var privilegedService: IShizukuLauncherService? = null
     private var shizukuReady by mutableStateOf(false)
+    private var paneResumeToken by mutableIntStateOf(0)
     private var shizukuPermissionRequested = false
     private var shizukuLaunchAttempted = false
     private var homeSettingsOpened = false
@@ -227,6 +231,7 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     shizukuReady = shizukuReady,
                     shizukuService = if (shizukuReady) privilegedService else null,
+                    paneResumeToken = paneResumeToken,
                     onOpenFullscreen = ::openAppFullscreen,
                 )
             }
@@ -240,6 +245,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        paneResumeToken++
         recoveryHandler.removeCallbacks(recoverLauncher)
         if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
             val unexpectedEscape = recoverAfterUnexpectedPause
@@ -411,9 +417,11 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
     shizukuService: IShizukuLauncherService?,
+    paneResumeToken: Int,
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val centerBarWidth = CENTER_BAR_WIDTH_DP.dp
     val dividerWidth = DIVIDER_WIDTH_DP.dp
@@ -440,12 +448,59 @@ private fun LauncherScreen(
     var shortcutSix by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutSeven by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutEight by remember { mutableStateOf<InstalledApp?>(null) }
-    fun launchPaneApp(side: Side, app: InstalledApp) {
-        when (side) {
-            Side.LEFT -> leftApp = app
-            Side.RIGHT -> rightApp = app
+    var paneLaunchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun setLargePaneOnLeft(value: Boolean) {
+        largePaneOnLeft = value
+        splitFraction = if (value) largeLeftSplit else 1f - largeLeftSplit
+    }
+
+    suspend fun refreshSmallPane(side: Side) {
+        val originalLargePaneOnLeft = largePaneOnLeft
+        val targetIsLarge = when (side) {
+            Side.LEFT -> originalLargePaneOnLeft
+            Side.RIGHT -> !originalLargePaneOnLeft
         }
-        repository.savePackage(side, app.id)
+        try {
+            if (!targetIsLarge) {
+                setLargePaneOnLeft(side == Side.LEFT)
+                delay(800)
+            }
+            when (side) {
+                Side.LEFT -> leftRefreshToken++
+                Side.RIGHT -> rightRefreshToken++
+            }
+            if (!targetIsLarge) delay(1_200)
+        } finally {
+            if (!targetIsLarge) setLargePaneOnLeft(originalLargePaneOnLeft)
+        }
+    }
+
+    fun launchPaneApp(side: Side, app: InstalledApp) {
+        paneLaunchJob?.cancel()
+        paneLaunchJob = coroutineScope.launch {
+            val originalLargePaneOnLeft = largePaneOnLeft
+            val targetIsLarge = when (side) {
+                Side.LEFT -> originalLargePaneOnLeft
+                Side.RIGHT -> !originalLargePaneOnLeft
+            }
+            try {
+                if (!targetIsLarge) {
+                    setLargePaneOnLeft(side == Side.LEFT)
+                    delay(800)
+                }
+                when (side) {
+                    Side.LEFT -> leftApp = app
+                    Side.RIGHT -> rightApp = app
+                }
+                repository.savePackage(side, app.id)
+                if (!targetIsLarge) {
+                    delay(1_200)
+                }
+            } finally {
+                if (!targetIsLarge) setLargePaneOnLeft(originalLargePaneOnLeft)
+            }
+        }
     }
 
     fun openOrExpandPane(side: Side) {
@@ -454,15 +509,32 @@ private fun LauncherScreen(
             Side.RIGHT -> !largePaneOnLeft
         }
         if (!sideIsLarge) {
-            largePaneOnLeft = side == Side.LEFT
-            splitFraction = if (largePaneOnLeft) largeLeftSplit else 1f - largeLeftSplit
+            setLargePaneOnLeft(side == Side.LEFT)
             return
         }
+
         val app = when (side) {
             Side.LEFT -> leftApp
             Side.RIGHT -> rightApp
         }
         app?.let(onOpenFullscreen)
+    }
+
+    LaunchedEffect(shizukuService, paneResumeToken) {
+        if (shizukuService == null) return@LaunchedEffect
+        paneLaunchJob?.cancel()
+        paneLaunchJob = coroutineScope.launch {
+            val largeSide = if (largePaneOnLeft) Side.LEFT else Side.RIGHT
+            when (largeSide) {
+                Side.LEFT -> leftRefreshToken++
+                Side.RIGHT -> rightRefreshToken++
+            }
+            delay(800)
+
+            val smallSide = if (largePaneOnLeft) Side.RIGHT else Side.LEFT
+            val smallApp = if (smallSide == Side.LEFT) leftApp else rightApp
+            if (smallApp != null) refreshSmallPane(smallSide)
+        }
     }
 
     LaunchedEffect(
@@ -786,10 +858,12 @@ private fun LauncherScreen(
                         openOrExpandPane(Side.RIGHT)
                     },
                     onRefreshLeft = {
-                        leftRefreshToken++
+                        paneLaunchJob?.cancel()
+                        paneLaunchJob = coroutineScope.launch { refreshSmallPane(Side.LEFT) }
                     },
                     onRefreshRight = {
-                        rightRefreshToken++
+                        paneLaunchJob?.cancel()
+                        paneLaunchJob = coroutineScope.launch { refreshSmallPane(Side.RIGHT) }
                     },
                 )
                 }
