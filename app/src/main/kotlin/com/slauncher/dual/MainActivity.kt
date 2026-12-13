@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.IBinder
+import android.view.PixelCopy
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,19 +75,22 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import rikka.shizuku.Shizuku
 import kotlin.math.roundToInt
 
 private const val MIN_SPLIT = 0.25f
 private const val MAX_SPLIT = 0.75f
 private const val DEFAULT_SPLIT = 0.7f
-private const val CENTER_BAR_WIDTH_DP = 105
-private const val DIVIDER_WIDTH_DP = 30
+private const val CENTER_BAR_WIDTH_DP = 68
+private const val DIVIDER_WIDTH_DP = 5
 private const val VIDEO_ASPECT_RATIO = 16f / 9f
+private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
 private fun calculateVideoSplitFraction(
     containerWidth: Int,
@@ -104,6 +109,43 @@ private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
 private fun mirroredDisplaySize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> {
     if (viewWidth <= 0 || viewHeight <= 0) return 1 to 1
     return (viewHeight * VIDEO_ASPECT_RATIO).roundToInt().coerceAtLeast(1) to viewHeight
+}
+
+private fun candidateDisplaySizes(viewWidth: Int, viewHeight: Int): List<Pair<Int, Int>> {
+    val full = mirroredDisplaySize(viewWidth, viewHeight)
+    if (viewWidth.toFloat() / viewHeight.coerceAtLeast(1) >= 1.5f) return listOf(full)
+    return listOf(
+        full,
+        1120 to full.second,
+        960 to full.second,
+        800 to full.second,
+        640 to full.second,
+    ).distinct()
+}
+
+private fun hasSolidBlackBorder(bitmap: android.graphics.Bitmap): Boolean {
+    fun dark(x: Int, y: Int): Boolean {
+        val pixel = bitmap.getPixel(x, y)
+        return android.graphics.Color.red(pixel) < 12 &&
+            android.graphics.Color.green(pixel) < 12 &&
+            android.graphics.Color.blue(pixel) < 12
+    }
+    fun darkColumn(x: Int): Boolean =
+        (0 until 8).count { sample ->
+            dark(x, bitmap.height * (sample + 1) / 9)
+        } >= 7
+    fun darkRow(y: Int): Boolean =
+        (0 until 8).count { sample ->
+            dark(bitmap.width * (sample + 1) / 9, y)
+        } >= 7
+
+    val minWidth = (bitmap.width / 20).coerceAtLeast(4)
+    val minHeight = (bitmap.height / 20).coerceAtLeast(4)
+    val left = (0 until bitmap.width / 3).takeWhile(::darkColumn).count()
+    val right = (0 until bitmap.width / 3).takeWhile { darkColumn(bitmap.width - 1 - it) }.count()
+    val top = (0 until bitmap.height / 3).takeWhile(::darkRow).count()
+    val bottom = (0 until bitmap.height / 3).takeWhile { darkRow(bitmap.height - 1 - it) }.count()
+    return maxOf(left, right) >= minWidth || maxOf(top, bottom) >= minHeight
 }
 
 class MainActivity : ComponentActivity() {
@@ -388,6 +430,8 @@ private fun LauncherScreen(
     var leftRefreshToken by remember { mutableIntStateOf(0) }
     var rightRefreshToken by remember { mutableIntStateOf(0) }
     var panesWidth by remember { mutableIntStateOf(1) }
+    var sidebarVisible by remember { mutableStateOf(true) }
+    var sidebarInteractionToken by remember { mutableIntStateOf(0) }
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -403,6 +447,24 @@ private fun LauncherScreen(
             Side.RIGHT -> rightApp = app
         }
         repository.savePackage(side, app.id)
+    }
+
+    LaunchedEffect(
+        sidebarVisible,
+        sidebarInteractionToken,
+        selectingSide,
+        selectingShortcut,
+        drawerOpen,
+    ) {
+        if (
+            sidebarVisible &&
+            selectingSide == null &&
+            selectingShortcut == null &&
+            !drawerOpen
+        ) {
+            delay(SIDEBAR_AUTO_HIDE_MS)
+            sidebarVisible = false
+        }
     }
 
     LaunchedEffect(repository) {
@@ -628,6 +690,7 @@ private fun LauncherScreen(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize()) {
+                if (sidebarVisible) {
                 AppSidebar(
                     modifier = Modifier.zIndex(1f),
                     shortcutOne = shortcutOne,
@@ -636,6 +699,7 @@ private fun LauncherScreen(
                     shortcutSix = shortcutSix,
                     shortcutSeven = shortcutSeven,
                     shortcutEight = shortcutEight,
+                    onInteraction = { sidebarInteractionToken++ },
                     onChooseShortcut = { selectingShortcut = it },
                     onActivateShortcut = { shortcut, selected ->
                     if (shortcut in 1..3) {
@@ -712,10 +776,10 @@ private fun LauncherScreen(
                         rightRefreshToken++
                     },
                 )
+                }
                 Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = centerBarWidth),
+                    .fillMaxSize(),
             ) {
                 if (!shizukuReady) {
                     Box(
@@ -756,7 +820,7 @@ private fun LauncherScreen(
                                 largeLeftSplit = calculateVideoSplitFraction(
                                     containerWidth = panesWidth,
                                     containerHeight = it.height.coerceAtLeast(1),
-                                    dividerWidth = dividerWidthPx,
+                                    dividerWidth = 0,
                                 )
                                 splitFraction = if (largePaneOnLeft) {
                                     largeLeftSplit
@@ -781,65 +845,9 @@ private fun LauncherScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .width(dividerWidth)
-                                .fillMaxHeight()
-                                .background(
-                                    if (dividerPressed) Color(0x6638BDF8)
-                                    else Color(0x33000000),
-                                )
-                                .pointerInteropFilter { event ->
-                                    when (event.actionMasked) {
-                                        android.view.MotionEvent.ACTION_DOWN -> {
-                                            dividerPressed = true
-                                        }
-                                        android.view.MotionEvent.ACTION_UP,
-                                        android.view.MotionEvent.ACTION_CANCEL,
-                                        -> dividerPressed = false
-                                    }
-                                    false
-                                }
-                                .pointerInput(panesWidth, largeLeftSplit) {
-                                    detectHorizontalDragGestures(
-                                        onHorizontalDrag = { change, dragAmount ->
-                                            change.consume()
-                                            splitFraction = (
-                                                splitFraction +
-                                                    dragAmount /
-                                                    (panesWidth - dividerWidthPx)
-                                                        .coerceAtLeast(1)
-                                                        .toFloat()
-                                            ).coerceIn(MIN_SPLIT, MAX_SPLIT)
-                                        },
-                                        onDragEnd = {
-                                            dividerPressed = false
-                                            splitFraction = snapSplitFraction(
-                                                splitFraction,
-                                                largeLeftSplit,
-                                            )
-                                            largePaneOnLeft = splitFraction >= 0.5f
-                                        },
-                                        onDragCancel = {
-                                            dividerPressed = false
-                                            splitFraction = snapSplitFraction(
-                                                splitFraction,
-                                                largeLeftSplit,
-                                            )
-                                            largePaneOnLeft = splitFraction >= 0.5f
-                                        },
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(if (dividerPressed) 6.dp else 4.dp)
-                                    .height(72.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(
-                                        if (dividerPressed) Color(0xFF38BDF8) else Color.White,
-                                    ),
-                            )
-                        }
+                                .width(0.dp)
+                                .fillMaxHeight(),
+                        )
                         androidx.compose.runtime.key(
                             rightApp?.id ?: "empty-right",
                             shizukuService?.asBinder(),
@@ -859,6 +867,74 @@ private fun LauncherScreen(
                     }
                 }
             }
+            }
+            Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (panesWidth * splitFraction).toInt() -
+                            dividerWidthPx / 2,
+                        0,
+                    )
+                }
+                .width(dividerWidth)
+                .fillMaxHeight()
+                .background(
+                    if (dividerPressed) Color(0xFF38BDF8) else Color(0x66FFFFFF),
+                )
+                .pointerInteropFilter { event ->
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> dividerPressed = true
+                        android.view.MotionEvent.ACTION_UP,
+                        android.view.MotionEvent.ACTION_CANCEL,
+                        -> dividerPressed = false
+                    }
+                    false
+                }
+                .pointerInput(panesWidth, largeLeftSplit) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            splitFraction = (
+                                splitFraction +
+                                    dragAmount / panesWidth.coerceAtLeast(1).toFloat()
+                            ).coerceIn(MIN_SPLIT, MAX_SPLIT)
+                        },
+                        onDragEnd = {
+                            dividerPressed = false
+                            splitFraction = snapSplitFraction(
+                                splitFraction,
+                                largeLeftSplit,
+                            )
+                            largePaneOnLeft = splitFraction >= 0.5f
+                        },
+                        onDragCancel = {
+                            dividerPressed = false
+                            splitFraction = snapSplitFraction(
+                                splitFraction,
+                                largeLeftSplit,
+                            )
+                            largePaneOnLeft = splitFraction >= 0.5f
+                        },
+                    )
+                }
+                .zIndex(2f),
+            )
+            if (!sidebarVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(24.dp)
+                        .fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, dragAmount ->
+                                if (dragAmount > 0) {
+                                    sidebarVisible = true
+                                    change.consume()
+                                }
+                            }
+                        },
+                )
             }
         }
     }
@@ -926,6 +1002,7 @@ private fun AppSidebar(
     shortcutSix: InstalledApp?,
     shortcutSeven: InstalledApp?,
     shortcutEight: InstalledApp?,
+    onInteraction: () -> Unit,
     onChooseShortcut: (Int) -> Unit,
     onActivateShortcut: (Int, InstalledApp) -> Unit,
     onClearShortcut: (Int) -> Unit,
@@ -952,13 +1029,19 @@ private fun AppSidebar(
                 .fillMaxHeight()
                 .width(CENTER_BAR_WIDTH_DP.dp)
                 .background(Color(0xFF0C1320))
-                .padding(horizontal = 8.dp, vertical = 12.dp),
+                .padding(horizontal = 7.dp, vertical = 8.dp)
+                .pointerInteropFilter {
+                    if (it.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                        onInteraction()
+                    }
+                    false
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
         Box(
             modifier = Modifier
-                .size(60.dp)
+                .size(50.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
                     if (leftRefreshPressed) Color(0xFF334155) else Color(0xFF1E293B),
@@ -970,7 +1053,7 @@ private fun AppSidebar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("↻", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("↻", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         SidebarAppSlot(
             app = shortcutOne,
@@ -1001,7 +1084,7 @@ private fun AppSidebar(
         )
         Box(
             modifier = Modifier
-                .size(60.dp)
+                .size(50.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
                     if (drawerPressed) Color(0xFF334155) else Color(0xFF1E293B),
@@ -1015,7 +1098,7 @@ private fun AppSidebar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(11.dp)
+                    .size(9.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(Color.White),
             )
@@ -1049,7 +1132,7 @@ private fun AppSidebar(
         )
         Box(
             modifier = Modifier
-                .size(60.dp)
+                .size(50.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
                     if (rightRefreshPressed) Color(0xFF7C2D12) else Color(0xFF1E293B),
@@ -1061,7 +1144,7 @@ private fun AppSidebar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("↻", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("↻", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         }
     }
@@ -1076,7 +1159,7 @@ private fun FullscreenButton(
 ) {
     Box(
         modifier = Modifier
-            .size(60.dp)
+            .size(50.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) accent.copy(alpha = 0.35f) else Color(0xFF1E293B))
             .clickable(
@@ -1086,7 +1169,7 @@ private fun FullscreenButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text("⛶", color = accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("⛶", color = accent, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1101,7 +1184,7 @@ private fun SidebarAppSlot(
 ) {
     Box(
         modifier = Modifier
-            .size(60.dp)
+            .size(50.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (app == null) accent.copy(alpha = 0.16f) else Color(0xFF172033))
             .then(
@@ -1119,7 +1202,7 @@ private fun SidebarAppSlot(
         if (app == null) {
             Text("+", color = accent, fontSize = 18.sp, fontWeight = FontWeight.Light)
         } else {
-            AppIcon(app = app, size = 44)
+            AppIcon(app = app, size = 36)
         }
     }
 }
@@ -1272,6 +1355,8 @@ private fun MirroredAppSurface(
         modifier = modifier,
         factory = { context ->
             val surfaceView = object : android.view.SurfaceView(context) {
+                var onViewSizeChanged: ((Int, Int) -> Unit)? = null
+
                 override fun performClick(): Boolean {
                     super.performClick()
                     return true
@@ -1279,26 +1364,95 @@ private fun MirroredAppSurface(
 
                 override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                     super.onSizeChanged(w, h, oldw, oldh)
-                    val displaySize = mirroredDisplaySize(w, h)
-                    holder.setFixedSize(displaySize.first, displaySize.second)
+                    onViewSizeChanged?.invoke(w, h)
                 }
             }.apply {
                 isClickable = true
             }
             var displayId = -1
+            var displayCandidates = emptyList<Pair<Int, Int>>()
+            var candidateIndex = 0
             var surfaceGeneration = 0
             var startPending = false
             val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
             var resizeTask: java.util.concurrent.ScheduledFuture<*>? = null
             val handle = MirrorRefreshHandle()
+            fun targetDisplaySize(): Pair<Int, Int> =
+                displayCandidates.getOrElse(candidateIndex) {
+                    mirroredDisplaySize(surfaceView.width, surfaceView.height)
+                }
+            fun setCandidates(width: Int, height: Int) {
+                displayCandidates = candidateDisplaySizes(width, height)
+                candidateIndex = 0
+                val displaySize = targetDisplaySize()
+                surfaceView.holder.setFixedSize(displaySize.first, displaySize.second)
+            }
+            fun checkForBlackBorders() {
+                if (displayId < 0 || !surfaceView.holder.surface.isValid) return
+                surfaceView.postDelayed({
+                    if (displayId < 0 || !surfaceView.holder.surface.isValid) {
+                        return@postDelayed
+                    }
+                    val bitmap = android.graphics.Bitmap.createBitmap(
+                        surfaceView.width.coerceAtLeast(1),
+                        surfaceView.height.coerceAtLeast(1),
+                        android.graphics.Bitmap.Config.ARGB_8888,
+                    )
+                    runCatching {
+                        PixelCopy.request(
+                            surfaceView,
+                            bitmap,
+                            { result ->
+                                val shouldTryNext = result == PixelCopy.SUCCESS &&
+                                    hasSolidBlackBorder(bitmap) &&
+                                    candidateIndex + 1 < displayCandidates.size
+                                bitmap.recycle()
+                                if (shouldTryNext) {
+                                    candidateIndex++
+                                    val next = targetDisplaySize()
+                                    surfaceView.post {
+                                        surfaceView.holder.setFixedSize(next.first, next.second)
+                                    }
+                                    worker.execute {
+                                        runCatching {
+                                            service.resizeMirroredApp(
+                                                displayId,
+                                                next.first,
+                                                next.second,
+                                                context.resources.displayMetrics.densityDpi,
+                                            )
+                                        }
+                                    }
+                                    checkForBlackBorders()
+                                }
+                            },
+                            android.os.Handler(android.os.Looper.getMainLooper()),
+                        )
+                    }.onFailure { bitmap.recycle() }
+                }, 900L)
+            }
+            surfaceView.onViewSizeChanged = { width, height ->
+                setCandidates(width, height)
+                if (displayId >= 0) {
+                    val displaySize = targetDisplaySize()
+                    worker.execute {
+                        runCatching {
+                            service.resizeMirroredApp(
+                                displayId,
+                                displaySize.first,
+                                displaySize.second,
+                                context.resources.displayMetrics.densityDpi,
+                            )
+                        }
+                    }
+                    checkForBlackBorders()
+                }
+            }
             handle.refresh = {
                 if (displayId >= 0 && surfaceView.holder.surface.isValid) {
                     worker.execute {
                         runCatching {
-                            val displaySize = mirroredDisplaySize(
-                                surfaceView.width,
-                                surfaceView.height,
-                            )
+                            val displaySize = targetDisplaySize()
                             val newDisplayId = service.restartMirroredApp(
                                 displayId,
                                 surfaceView.holder.surface,
@@ -1309,6 +1463,7 @@ private fun MirroredAppSurface(
                             displayId = newDisplayId
                         }
                     }
+                    checkForBlackBorders()
                 }
             }
             handle.release = Runnable {
@@ -1330,11 +1485,11 @@ private fun MirroredAppSurface(
                 if (startPending || displayId >= 0 || width <= 0 || height <= 0) return
                 startPending = true
                 val generation = surfaceGeneration
+                if (displayCandidates.isEmpty()) {
+                    setCandidates(width, height)
+                }
                 worker.execute {
-                    val displaySize = mirroredDisplaySize(
-                        surfaceView.width,
-                        surfaceView.height,
-                    )
+                    val displaySize = targetDisplaySize()
                     val result = runCatching {
                         service.startMirroredApp(
                             holder.surface,
@@ -1368,6 +1523,7 @@ private fun MirroredAppSurface(
                         } else {
                             message = "框內畫面啟動失敗：${result.exceptionOrNull()?.message.orEmpty()}"
                         }
+                        if (createdDisplayId != null) checkForBlackBorders()
                     }
                 }
             }
@@ -1405,10 +1561,7 @@ private fun MirroredAppSurface(
                     resizeTask = worker.schedule(
                         {
                             runCatching {
-                                val displaySize = mirroredDisplaySize(
-                                    surfaceView.width,
-                                    surfaceView.height,
-                                )
+                                val displaySize = targetDisplaySize()
                                 service.resizeMirroredApp(
                                     displayId,
                                     displaySize.first,
@@ -1438,7 +1591,7 @@ private fun MirroredAppSurface(
                 if (displayId < 0) return@setOnTouchListener true
                 val pointerCount = event.pointerCount.coerceAtMost(5)
                 val pointerIds = IntArray(pointerCount) { event.getPointerId(it) }
-                val displaySize = mirroredDisplaySize(surfaceView.width, surfaceView.height)
+                val displaySize = targetDisplaySize()
                 val xs = IntArray(pointerCount) {
                     (event.getX(it) / surfaceView.width.toFloat() * displaySize.first)
                         .roundToInt()
