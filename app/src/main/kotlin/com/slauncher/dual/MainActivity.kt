@@ -511,13 +511,6 @@ private fun LauncherScreen(
         if (shizukuService == null) return@LaunchedEffect
         paneLaunchJob?.cancel()
         paneLaunchJob = coroutineScope.launch {
-            val largeSide = if (largePaneOnLeft) Side.LEFT else Side.RIGHT
-            when (largeSide) {
-                Side.LEFT -> leftRefreshToken++
-                Side.RIGHT -> rightRefreshToken++
-            }
-            delay(800)
-
             val smallSide = if (largePaneOnLeft) Side.RIGHT else Side.LEFT
             val smallApp = if (smallSide == Side.LEFT) leftApp else rightApp
             if (smallApp != null) refreshSmallPane(smallSide)
