@@ -518,6 +518,7 @@ private fun LauncherScreen(
         if (paneResumeToken == 0 || shizukuService == null) return@LaunchedEffect
         paneLaunchJob?.cancel()
         paneLaunchJob = coroutineScope.launch {
+            delay(1_500)
             val smallSide = if (largePaneOnLeft) Side.RIGHT else Side.LEFT
             refreshSmallPane(smallSide)
         }
