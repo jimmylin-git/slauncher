@@ -185,8 +185,6 @@ class MainActivity : ComponentActivity() {
     private var bindingShizuku = false
     private var explicitFullscreen = false
     private var recoverAfterExplicitFullscreen = false
-    private var refreshSmallPaneAfterFullscreen = false
-    private var paneResumeToken by mutableIntStateOf(0)
     private var recoverAfterUnexpectedPause = false
     private val recoveryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recoverLauncher = Runnable {
@@ -257,7 +255,6 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     shizukuReady = shizukuReady,
                     shizukuService = if (shizukuReady) privilegedService else null,
-                    paneResumeToken = paneResumeToken,
                     onOpenFullscreen = ::openAppFullscreen,
                 )
             }
@@ -271,10 +268,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (refreshSmallPaneAfterFullscreen && recoverAfterExplicitFullscreen) {
-            paneResumeToken++
-        }
-        refreshSmallPaneAfterFullscreen = false
         recoveryHandler.removeCallbacks(recoverLauncher)
         if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
             val unexpectedEscape = recoverAfterUnexpectedPause
@@ -375,8 +368,7 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun openAppFullscreen(app: InstalledApp, cameFromSmallPane: Boolean) {
-        refreshSmallPaneAfterFullscreen = cameFromSmallPane
+    private fun openAppFullscreen(app: InstalledApp) {
         explicitFullscreen = true
         recoverAfterExplicitFullscreen = true
         privilegedService?.let { service ->
@@ -447,8 +439,7 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
     shizukuService: IShizukuLauncherService?,
-    paneResumeToken: Int,
-    onOpenFullscreen: (InstalledApp, Boolean) -> Unit,
+    onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -529,52 +520,15 @@ private fun LauncherScreen(
     }
 
     fun launchPaneApp(side: Side, app: InstalledApp) {
-        paneLaunchJob?.cancel()
-        paneLaunchJob = coroutineScope.launch {
-            val originalLargePaneOnLeft = largePaneOnLeft
-            val targetIsLarge = when (side) {
-                Side.LEFT -> originalLargePaneOnLeft
-                Side.RIGHT -> !originalLargePaneOnLeft
-            }
-            try {
-                if (!targetIsLarge) {
-                    val previousReadyToken =
-                        if (side == Side.LEFT) leftReadyToken else rightReadyToken
-                    setLargePaneOnLeft(side == Side.LEFT)
-                    delay(800)
-                    when (side) {
-                        Side.LEFT -> leftApp = app
-                        Side.RIGHT -> rightApp = app
-                    }
-                    repository.savePackage(side, app.id)
-                    waitForPaneReady(side, previousReadyToken)
-                } else {
-                    when (side) {
-                        Side.LEFT -> leftApp = app
-                        Side.RIGHT -> rightApp = app
-                    }
-                    repository.savePackage(side, app.id)
-                }
-            } finally {
-                if (!targetIsLarge) setLargePaneOnLeft(originalLargePaneOnLeft)
-            }
+        when (side) {
+            Side.LEFT -> leftApp = app
+            Side.RIGHT -> rightApp = app
         }
+        repository.savePackage(side, app.id)
     }
 
     fun toggleLargePane() {
         setLargePaneOnLeft(!largePaneOnLeft)
-    }
-
-    LaunchedEffect(
-        paneResumeToken,
-    ) {
-        if (paneResumeToken == 0 || shizukuService == null) return@LaunchedEffect
-        paneLaunchJob?.cancel()
-        paneLaunchJob = coroutineScope.launch {
-            delay(1_500)
-            val smallSide = if (largePaneOnLeft) Side.RIGHT else Side.LEFT
-            refreshSmallPane(smallSide)
-        }
     }
 
     var initialPanesPrepared by remember { mutableStateOf(false) }
@@ -675,10 +629,8 @@ private fun LauncherScreen(
             },
             onSelect = { selected ->
                 if (drawerOpen) {
-                    val smallApp = if (largePaneOnLeft) rightApp else leftApp
-                    val cameFromSmallPane = selected.id == smallApp?.id
                     drawerOpen = false
-                    onOpenFullscreen(selected, cameFromSmallPane)
+                    onOpenFullscreen(selected)
                     return@AppPicker
                 }
                 selectingShortcut?.let { shortcut ->
