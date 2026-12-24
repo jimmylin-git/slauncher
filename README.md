@@ -16,6 +16,12 @@ Android 13 車機 Launcher，介面針對 1920×720 橫向螢幕設計。左右�
 
 SLauncher 將 Virtual Display Surface 綁到每個框，使用 `cmd activity start-activity --display` 把 App 開到該顯示，並透過 `cmd input -d` 將框內 tap/swipe 傳回對應 Display。未連接 Shizuku 時仍可選擇原生 1:1 分屏。
 
+## 全域左側控制欄
+
+安裝後首次進入桌面時，SLauncher 會要求「顯示在其他 App 上方」權限。允許後，離開 Launcher 時可從螢幕最左側 24px 熱區向右滑出 68px 控制欄。
+
+此控制欄會在 5 秒無操作後隱藏。App Drawer 按鈕在非桌面畫面會回到 Home；快捷 App、重新整理與左右大小框切換則會帶著命令返回 SLauncher 執行。
+
 這是 Virtual Display + Surface mirroring，不是真正把第三方 Activity 嵌入 Compose View。後者需要 `android.app.ActivityView`、`MANAGE_ACTIVITY_TASKS`/OEM system 簽章；Shizuku shell UID 不能把這些權限轉交給一般 Activity。
 
 ## 建置

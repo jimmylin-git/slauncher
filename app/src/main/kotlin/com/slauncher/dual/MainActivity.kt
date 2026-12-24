@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.Settings
 import android.view.PixelCopy
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -183,6 +184,9 @@ class MainActivity : ComponentActivity() {
     private var shizukuLaunchAttempted = false
     private var homeSettingsOpened = false
     private var bindingShizuku = false
+    private var overlayCommand by mutableStateOf<String?>(null)
+    private var overlayCommandToken by mutableIntStateOf(0)
+    private var overlayPermissionRequested = false
     private var explicitFullscreen = false
     private var recoverAfterExplicitFullscreen = false
     private var recoverAfterUnexpectedPause = false
@@ -248,6 +252,7 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListener(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
+        handleOverlayCommand(intent)
 
         setContent {
             SLauncherTheme {
@@ -255,6 +260,8 @@ class MainActivity : ComponentActivity() {
                     repository = repository,
                     shizukuReady = shizukuReady,
                     shizukuService = if (shizukuReady) privilegedService else null,
+                    overlayCommand = overlayCommand,
+                    overlayCommandToken = overlayCommandToken,
                     onOpenFullscreen = ::openAppFullscreen,
                 )
             }
@@ -263,11 +270,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        launcherVisible = true
+        LauncherOverlayService.notifyVisibility(this)
         autoConnectShizuku()
     }
 
     override fun onResume() {
         super.onResume()
+        ensureOverlayPermission()
         recoveryHandler.removeCallbacks(recoverLauncher)
         if (recoverAfterUnexpectedPause || recoverAfterExplicitFullscreen) {
             val unexpectedEscape = recoverAfterUnexpectedPause
@@ -281,6 +291,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         explicitFullscreen = false
+    }
+
+    override fun onStop() {
+        launcherVisible = false
+        LauncherOverlayService.notifyVisibility(this)
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOverlayCommand(intent)
     }
 
     override fun onPause() {
@@ -368,6 +390,28 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    private fun ensureOverlayPermission() {
+        if (Settings.canDrawOverlays(this)) {
+            LauncherOverlayService.ensureRunning(this)
+            return
+        }
+        if (overlayPermissionRequested) return
+        overlayPermissionRequested = true
+        showMessage("請允許 SLauncher 顯示在其他 App 上方")
+        startActivity(
+            Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:$packageName"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    private fun handleOverlayCommand(intent: Intent?) {
+        val command = intent?.getStringExtra(EXTRA_OVERLAY_COMMAND) ?: return
+        overlayCommand = command
+        overlayCommandToken++
+    }
+
     private fun openAppFullscreen(app: InstalledApp) {
         explicitFullscreen = true
         recoverAfterExplicitFullscreen = true
@@ -430,6 +474,14 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val SHIZUKU_PERMISSION_REQUEST = 1407
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        internal const val EXTRA_OVERLAY_COMMAND = "overlay_command"
+        internal const val COMMAND_REFRESH_LEFT = "refresh_left"
+        internal const val COMMAND_REFRESH_RIGHT = "refresh_right"
+        internal const val COMMAND_TOGGLE_PANES = "toggle_panes"
+        internal const val COMMAND_LAUNCH_PREFIX = "launch:"
+        private var launcherVisible = false
+
+        internal fun isLauncherVisible(): Boolean = launcherVisible
     }
 }
 
@@ -439,6 +491,8 @@ private fun LauncherScreen(
     repository: LauncherRepository,
     shizukuReady: Boolean,
     shizukuService: IShizukuLauncherService?,
+    overlayCommand: String?,
+    overlayCommandToken: Int,
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
@@ -557,6 +611,29 @@ private fun LauncherScreen(
         ) {
             delay(SIDEBAR_AUTO_HIDE_MS)
             sidebarVisible = false
+        }
+    }
+
+    var handledOverlayCommandToken by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(overlayCommandToken, overlayCommand, appsLoaded, shizukuService) {
+        if (
+            overlayCommandToken == 0 ||
+            overlayCommandToken == handledOverlayCommandToken ||
+            !appsLoaded ||
+            shizukuService == null
+        ) {
+            return@LaunchedEffect
+        }
+        handledOverlayCommandToken = overlayCommandToken
+        when (overlayCommand) {
+            MainActivity.COMMAND_REFRESH_LEFT -> refreshSmallPane(Side.LEFT)
+            MainActivity.COMMAND_REFRESH_RIGHT -> refreshSmallPane(Side.RIGHT)
+            MainActivity.COMMAND_TOGGLE_PANES -> setLargePaneOnLeft(!largePaneOnLeft)
+            else -> overlayCommand
+                ?.takeIf { it.startsWith(MainActivity.COMMAND_LAUNCH_PREFIX) }
+                ?.removePrefix(MainActivity.COMMAND_LAUNCH_PREFIX)
+                ?.let { appId -> apps.firstOrNull { app -> app.id == appId } }
+                ?.let(onOpenFullscreen)
         }
     }
 
