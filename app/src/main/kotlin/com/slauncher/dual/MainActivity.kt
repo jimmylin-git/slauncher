@@ -81,10 +81,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import rikka.shizuku.Shizuku
 import kotlin.math.roundToInt
 
@@ -94,7 +91,6 @@ private const val DEFAULT_SPLIT = 0.7f
 private const val CENTER_BAR_WIDTH_DP = 68
 private const val DIVIDER_WIDTH_DP = 5
 private const val VIDEO_ASPECT_RATIO = 16f / 9f
-private const val SMALL_PANE_ASPECT_RATIO = 8f / 9f
 private const val SIDEBAR_AUTO_HIDE_MS = 5_000L
 
 private fun calculateVideoSplitFraction(
@@ -107,43 +103,17 @@ private fun calculateVideoSplitFraction(
         .coerceIn(MIN_SPLIT, MAX_SPLIT)
 }
 
-private fun hasRenderedContent(bitmap: android.graphics.Bitmap): Boolean {
-    var visible = 0
-    var min = 255
-    var max = 0
-    val stepX = (bitmap.width / 40).coerceAtLeast(1)
-    val stepY = (bitmap.height / 40).coerceAtLeast(1)
-    var samples = 0
-    for (y in 0 until bitmap.height step stepY) {
-        for (x in 0 until bitmap.width step stepX) {
-            val pixel = bitmap.getPixel(x, y)
-            val luminance = (
-                android.graphics.Color.red(pixel) +
-                    android.graphics.Color.green(pixel) +
-                    android.graphics.Color.blue(pixel)
-            ) / 3
-            if (luminance > 18) visible++
-            min = minOf(min, luminance)
-            max = maxOf(max, luminance)
-            samples++
-        }
-    }
-    return visible >= (samples / 50).coerceAtLeast(1) && max - min >= 8
-}
-
 private fun snapSplitFraction(value: Float, largeLeftSplit: Float): Float =
     listOf(largeLeftSplit, 1f - largeLeftSplit)
         .minBy { kotlin.math.abs(it - value) }
 
 private fun mirroredDisplaySize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> {
     if (viewWidth <= 0 || viewHeight <= 0) return 1 to 1
-    val aspectRatio = if (viewWidth.toFloat() / viewHeight >= 1.5f) {
-        VIDEO_ASPECT_RATIO
+    return if (viewWidth.toFloat() / viewHeight >= 1.5f) {
+        (viewHeight * VIDEO_ASPECT_RATIO).roundToInt() to viewHeight
     } else {
-        SMALL_PANE_ASPECT_RATIO
+        viewWidth to viewWidth
     }
-
-    return (viewHeight * aspectRatio).roundToInt().coerceAtLeast(1) to viewHeight
 }
 
 private fun candidateDisplaySizes(viewWidth: Int, viewHeight: Int): List<Pair<Int, Int>> {
@@ -496,7 +466,6 @@ private fun LauncherScreen(
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val centerBarWidth = CENTER_BAR_WIDTH_DP.dp
     val dividerWidth = DIVIDER_WIDTH_DP.dp
@@ -511,9 +480,6 @@ private fun LauncherScreen(
     var dividerPressed by remember { mutableStateOf(false) }
     var leftRefreshToken by remember { mutableIntStateOf(0) }
     var rightRefreshToken by remember { mutableIntStateOf(0) }
-    var leftReadyToken by remember { mutableIntStateOf(0) }
-    var rightReadyToken by remember { mutableIntStateOf(0) }
-    var appsLoaded by remember { mutableStateOf(false) }
     var panesWidth by remember { mutableIntStateOf(1) }
     var sidebarVisible by remember { mutableStateOf(true) }
     var sidebarInteractionToken by remember { mutableIntStateOf(0) }
@@ -526,51 +492,10 @@ private fun LauncherScreen(
     var shortcutSix by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutSeven by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutEight by remember { mutableStateOf<InstalledApp?>(null) }
-    var paneLaunchJob by remember { mutableStateOf<Job?>(null) }
 
     fun setLargePaneOnLeft(value: Boolean) {
         largePaneOnLeft = value
         splitFraction = if (value) largeLeftSplit else 1f - largeLeftSplit
-    }
-
-    suspend fun waitForPaneReady(side: Side, previousReadyToken: Int) {
-        val deadline = java.lang.System.currentTimeMillis() + 10_000
-        while (java.lang.System.currentTimeMillis() < deadline) {
-            val readyToken = if (side == Side.LEFT) leftReadyToken else rightReadyToken
-            if (readyToken != previousReadyToken) {
-                delay(600)
-                return
-            }
-            delay(100)
-        }
-    }
-
-    suspend fun refreshSmallPane(side: Side) {
-        val originalLargePaneOnLeft = largePaneOnLeft
-        val targetIsLarge = when (side) {
-            Side.LEFT -> originalLargePaneOnLeft
-            Side.RIGHT -> !originalLargePaneOnLeft
-        }
-        try {
-            if (!targetIsLarge) {
-                setLargePaneOnLeft(side == Side.LEFT)
-                delay(800)
-            }
-            when (side) {
-                Side.LEFT -> {
-                    val previousReadyToken = leftReadyToken
-                    leftRefreshToken++
-                    if (!targetIsLarge) waitForPaneReady(side, previousReadyToken)
-                }
-                Side.RIGHT -> {
-                    val previousReadyToken = rightReadyToken
-                    rightRefreshToken++
-                    if (!targetIsLarge) waitForPaneReady(side, previousReadyToken)
-                }
-            }
-        } finally {
-            if (!targetIsLarge) setLargePaneOnLeft(originalLargePaneOnLeft)
-        }
     }
 
     fun launchPaneApp(side: Side, app: InstalledApp) {
@@ -583,17 +508,6 @@ private fun LauncherScreen(
 
     fun toggleLargePane() {
         setLargePaneOnLeft(!largePaneOnLeft)
-    }
-
-    var initialPanesPrepared by remember { mutableStateOf(false) }
-    LaunchedEffect(appsLoaded, shizukuService) {
-        if (!appsLoaded || shizukuService == null || initialPanesPrepared) return@LaunchedEffect
-        initialPanesPrepared = true
-        paneLaunchJob?.cancel()
-        paneLaunchJob = coroutineScope.launch {
-            val smallSide = if (largePaneOnLeft) Side.RIGHT else Side.LEFT
-            refreshSmallPane(smallSide)
-        }
     }
 
     LaunchedEffect(
@@ -615,19 +529,18 @@ private fun LauncherScreen(
     }
 
     var handledOverlayCommandToken by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(overlayCommandToken, overlayCommand, appsLoaded, shizukuService) {
+    LaunchedEffect(overlayCommandToken, overlayCommand, apps, shizukuService) {
         if (
             overlayCommandToken == 0 ||
             overlayCommandToken == handledOverlayCommandToken ||
-            !appsLoaded ||
             shizukuService == null
         ) {
             return@LaunchedEffect
         }
         handledOverlayCommandToken = overlayCommandToken
         when (overlayCommand) {
-            MainActivity.COMMAND_REFRESH_LEFT -> refreshSmallPane(Side.LEFT)
-            MainActivity.COMMAND_REFRESH_RIGHT -> refreshSmallPane(Side.RIGHT)
+            MainActivity.COMMAND_REFRESH_LEFT -> leftRefreshToken++
+            MainActivity.COMMAND_REFRESH_RIGHT -> rightRefreshToken++
             MainActivity.COMMAND_TOGGLE_PANES -> setLargePaneOnLeft(!largePaneOnLeft)
             else -> overlayCommand
                 ?.takeIf { it.startsWith(MainActivity.COMMAND_LAUNCH_PREFIX) }
@@ -643,7 +556,6 @@ private fun LauncherScreen(
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.LEFT) }
         rightApp = apps.firstOrNull { it.id == repository.savedPackage(Side.RIGHT) }
             ?: apps.firstOrNull { it.packageName == repository.savedPackage(Side.RIGHT) }
-        appsLoaded = true
         splitFraction = DEFAULT_SPLIT
         largeLeftSplit = DEFAULT_SPLIT
         largePaneOnLeft = true
@@ -936,12 +848,10 @@ private fun LauncherScreen(
                     onOpenDrawer = { drawerOpen = true },
                     onToggleLargePane = ::toggleLargePane,
                     onRefreshLeft = {
-                        paneLaunchJob?.cancel()
-                        paneLaunchJob = coroutineScope.launch { refreshSmallPane(Side.LEFT) }
+                        leftRefreshToken++
                     },
                     onRefreshRight = {
-                        paneLaunchJob?.cancel()
-                        paneLaunchJob = coroutineScope.launch { refreshSmallPane(Side.RIGHT) }
+                        rightRefreshToken++
                     },
                 )
                 }
@@ -1009,7 +919,6 @@ private fun LauncherScreen(
                                 onClick = { selectingSide = Side.LEFT },
                                 shizukuService = shizukuService,
                                 refreshToken = leftRefreshToken,
-                                onReady = { leftReadyToken++ },
                             )
                         }
                         Box(
@@ -1031,7 +940,6 @@ private fun LauncherScreen(
                                 onClick = { selectingSide = Side.RIGHT },
                                 shizukuService = shizukuService,
                                 refreshToken = rightRefreshToken,
-                                onReady = { rightReadyToken++ },
                             )
                         }
                     }
@@ -1377,7 +1285,6 @@ private fun AppPane(
     onClick: () -> Unit,
     shizukuService: IShizukuLauncherService?,
     refreshToken: Int,
-    onReady: () -> Unit,
 ) {
     val mirroredApp = app?.takeIf { shizukuService != null }
     val mirrored = mirroredApp != null
@@ -1402,7 +1309,6 @@ private fun AppPane(
                 service = shizukuService!!,
                 modifier = Modifier.fillMaxSize(),
                 refreshToken = refreshToken,
-                onReady = onReady,
             )
         } else {
             Column(
@@ -1512,7 +1418,6 @@ private fun MirroredAppSurface(
     service: IShizukuLauncherService,
     modifier: Modifier = Modifier,
     refreshToken: Int,
-    onReady: () -> Unit,
 ) {
     var message by remember(app.packageName, service) { mutableStateOf("正在建立 App 畫面…") }
     androidx.compose.ui.viewinterop.AndroidView(
@@ -1538,8 +1443,6 @@ private fun MirroredAppSurface(
             var candidateIndex = 0
             var surfaceGeneration = 0
             var startPending = false
-            var readyReported = false
-            var readinessGeneration = 0
             val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
             var resizeTask: java.util.concurrent.ScheduledFuture<*>? = null
             val handle = MirrorRefreshHandle()
@@ -1552,44 +1455,6 @@ private fun MirroredAppSurface(
                 candidateIndex = 0
                 val displaySize = targetDisplaySize()
                 surfaceView.holder.setFixedSize(displaySize.first, displaySize.second)
-            }
-            fun waitForRenderedContent(
-                attempt: Int = 0,
-                generation: Int = readinessGeneration,
-            ) {
-                if (attempt >= 30 || displayId < 0 || !surfaceView.holder.surface.isValid) return
-                surfaceView.postDelayed({
-                    if (
-                        generation != readinessGeneration ||
-                        displayId < 0 ||
-                        !surfaceView.holder.surface.isValid
-                    ) {
-                        return@postDelayed
-                    }
-                    val bitmap = android.graphics.Bitmap.createBitmap(
-                        surfaceView.width.coerceAtLeast(1),
-                        surfaceView.height.coerceAtLeast(1),
-                        android.graphics.Bitmap.Config.ARGB_8888,
-                    )
-                    runCatching {
-                        PixelCopy.request(
-                            surfaceView,
-                            bitmap,
-                            { result ->
-                                val ready = result == PixelCopy.SUCCESS &&
-                                    hasRenderedContent(bitmap)
-                                bitmap.recycle()
-                                if (ready && !readyReported) {
-                                    readyReported = true
-                                    surfaceView.post(onReady)
-                                } else if (!ready) {
-                                    waitForRenderedContent(attempt + 1, generation)
-                                }
-                            },
-                            android.os.Handler(android.os.Looper.getMainLooper()),
-                        )
-                    }.onFailure { bitmap.recycle() }
-                }, 250L)
             }
             fun checkForBlackBorders() {
                 if (displayId < 0 || !surfaceView.holder.surface.isValid) return
@@ -1653,8 +1518,6 @@ private fun MirroredAppSurface(
                 }
             }
             handle.refresh = {
-                readyReported = false
-                readinessGeneration++
                 if (displayId >= 0 && surfaceView.holder.surface.isValid) {
                     worker.execute {
                         val refreshed = runCatching {
@@ -1671,7 +1534,6 @@ private fun MirroredAppSurface(
                             surfaceView.post {
                                 displayId = refreshed
                                 checkForBlackBorders()
-                                waitForRenderedContent()
                             }
                         }
                     }
@@ -1730,15 +1592,12 @@ private fun MirroredAppSurface(
                     surfaceView.post {
                         if (createdDisplayId != null) {
                             displayId = createdDisplayId
-                            readyReported = false
-                            readinessGeneration++
                             message = "觸控已連接 virtual display $displayId"
                         } else {
                             message = "框內畫面啟動失敗：${result.exceptionOrNull()?.message.orEmpty()}"
                         }
                         if (createdDisplayId != null) {
                             checkForBlackBorders()
-                            waitForRenderedContent()
                         }
                     }
                 }
