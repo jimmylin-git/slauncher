@@ -1453,8 +1453,7 @@ private fun MirroredAppSurface(
             fun setCandidates(width: Int, height: Int) {
                 displayCandidates = candidateDisplaySizes(width, height)
                 candidateIndex = 0
-                val displaySize = targetDisplaySize()
-                surfaceView.holder.setFixedSize(displaySize.first, displaySize.second)
+                surfaceView.holder.setSizeFromLayout()
             }
             fun checkForBlackBorders() {
                 if (displayId < 0 || !surfaceView.holder.surface.isValid) return
@@ -1479,9 +1478,7 @@ private fun MirroredAppSurface(
                                 if (shouldTryNext) {
                                     candidateIndex++
                                     val next = targetDisplaySize()
-                                    surfaceView.post {
-                                        surfaceView.holder.setFixedSize(next.first, next.second)
-                                    }
+                                    surfaceView.post { surfaceView.holder.setSizeFromLayout() }
                                     worker.execute {
                                         runCatching {
                                             service.resizeMirroredApp(
