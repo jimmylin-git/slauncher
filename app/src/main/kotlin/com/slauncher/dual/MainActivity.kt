@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.PixelCopy
 import android.widget.Toast
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -1453,7 +1454,8 @@ private fun MirroredAppSurface(
             fun setCandidates(width: Int, height: Int) {
                 displayCandidates = candidateDisplaySizes(width, height)
                 candidateIndex = 0
-                surfaceView.holder.setSizeFromLayout()
+                val displaySize = targetDisplaySize()
+                surfaceView.holder.setFixedSize(displaySize.first, displaySize.second)
             }
             fun checkForBlackBorders() {
                 if (displayId < 0 || !surfaceView.holder.surface.isValid) return
@@ -1478,7 +1480,9 @@ private fun MirroredAppSurface(
                                 if (shouldTryNext) {
                                     candidateIndex++
                                     val next = targetDisplaySize()
-                                    surfaceView.post { surfaceView.holder.setSizeFromLayout() }
+                                    surfaceView.post {
+                                        surfaceView.holder.setFixedSize(next.first, next.second)
+                                    }
                                     worker.execute {
                                         runCatching {
                                             service.resizeMirroredApp(
@@ -1693,7 +1697,38 @@ private fun MirroredAppSurface(
                 }
                 true
             }
-            surfaceView
+            object : FrameLayout(context) {
+                override fun onLayout(
+                    changed: Boolean,
+                    left: Int,
+                    top: Int,
+                    right: Int,
+                    bottom: Int,
+                ) {
+                    super.onLayout(changed, left, top, right, bottom)
+                    val paneWidth = width.coerceAtLeast(1)
+                    val paneHeight = height.coerceAtLeast(1)
+                    val sourceHeight = if (
+                        paneWidth.toFloat() / paneHeight >= 1.5f
+                    ) {
+                        paneHeight
+                    } else {
+                        paneWidth
+                    }
+                    surfaceView.layout(0, 0, paneWidth, sourceHeight)
+                    surfaceView.pivotX = 0f
+                    surfaceView.pivotY = 0f
+                    surfaceView.scaleX = 1f
+                    surfaceView.scaleY = paneHeight.toFloat() / sourceHeight.toFloat()
+                }
+            }.apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+                addView(surfaceView)
+                tag = handle
+            }
         },
         update = { view ->
             val handle = view.tag as? MirrorRefreshHandle ?: return@AndroidView
