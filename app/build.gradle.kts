@@ -12,8 +12,8 @@ android {
         applicationId = "com.slauncher.dual"
         minSdk = 29
         targetSdk = 35
-        versionCode = 89
-        versionName = "1.16.31"
+        versionCode = 90
+        versionName = "1.16.32"
     }
 
     buildFeatures {
