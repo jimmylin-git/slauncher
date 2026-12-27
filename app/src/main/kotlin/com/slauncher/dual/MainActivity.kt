@@ -12,9 +12,10 @@ import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
-import android.view.PixelCopy
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.TextureView
 import android.widget.Toast
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -1424,7 +1425,7 @@ private fun MirroredAppSurface(
     androidx.compose.ui.viewinterop.AndroidView(
         modifier = modifier,
         factory = { context ->
-            val surfaceView = object : android.view.SurfaceView(context) {
+            val textureView = object : TextureView(context) {
                 var onViewSizeChanged: ((Int, Int) -> Unit)? = null
 
                 override fun performClick(): Boolean {
@@ -1440,69 +1441,20 @@ private fun MirroredAppSurface(
                 isClickable = true
             }
             var displayId = -1
-            var displayCandidates = emptyList<Pair<Int, Int>>()
-            var candidateIndex = 0
             var surfaceGeneration = 0
             var startPending = false
+            var outputSurface: Surface? = null
             val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
             var resizeTask: java.util.concurrent.ScheduledFuture<*>? = null
             val handle = MirrorRefreshHandle()
             fun targetDisplaySize(): Pair<Int, Int> =
-                displayCandidates.getOrElse(candidateIndex) {
-                    mirroredDisplaySize(surfaceView.width, surfaceView.height)
-                }
-            fun setCandidates(width: Int, height: Int) {
-                displayCandidates = candidateDisplaySizes(width, height)
-                candidateIndex = 0
-                val displaySize = targetDisplaySize()
-                surfaceView.holder.setFixedSize(displaySize.first, displaySize.second)
+                mirroredDisplaySize(textureView.width, textureView.height)
+            fun applyBufferSize() {
+                val size = targetDisplaySize()
+                textureView.surfaceTexture?.setDefaultBufferSize(size.first, size.second)
             }
-            fun checkForBlackBorders() {
-                if (displayId < 0 || !surfaceView.holder.surface.isValid) return
-                surfaceView.postDelayed({
-                    if (displayId < 0 || !surfaceView.holder.surface.isValid) {
-                        return@postDelayed
-                    }
-                    val bitmap = android.graphics.Bitmap.createBitmap(
-                        surfaceView.width.coerceAtLeast(1),
-                        surfaceView.height.coerceAtLeast(1),
-                        android.graphics.Bitmap.Config.ARGB_8888,
-                    )
-                    runCatching {
-                        PixelCopy.request(
-                            surfaceView,
-                            bitmap,
-                            { result ->
-                                val shouldTryNext = result == PixelCopy.SUCCESS &&
-                                    hasSolidBlackBorder(bitmap) &&
-                                    candidateIndex + 1 < displayCandidates.size
-                                bitmap.recycle()
-                                if (shouldTryNext) {
-                                    candidateIndex++
-                                    val next = targetDisplaySize()
-                                    surfaceView.post {
-                                        surfaceView.holder.setFixedSize(next.first, next.second)
-                                    }
-                                    worker.execute {
-                                        runCatching {
-                                            service.resizeMirroredApp(
-                                                displayId,
-                                                next.first,
-                                                next.second,
-                                                context.resources.displayMetrics.densityDpi,
-                                            )
-                                        }
-                                    }
-                                    checkForBlackBorders()
-                                }
-                            },
-                            android.os.Handler(android.os.Looper.getMainLooper()),
-                        )
-                    }.onFailure { bitmap.recycle() }
-                }, 900L)
-            }
-            surfaceView.onViewSizeChanged = { width, height ->
-                setCandidates(width, height)
+            textureView.onViewSizeChanged = { width, height ->
+                applyBufferSize()
                 if (displayId >= 0) {
                     val displaySize = targetDisplaySize()
                     worker.execute {
@@ -1515,26 +1467,25 @@ private fun MirroredAppSurface(
                             )
                         }
                     }
-                    checkForBlackBorders()
                 }
             }
             handle.refresh = {
-                if (displayId >= 0 && surfaceView.holder.surface.isValid) {
+                val surface = outputSurface
+                if (displayId >= 0 && surface?.isValid == true) {
                     worker.execute {
                         val refreshed = runCatching {
                             val displaySize = targetDisplaySize()
                             service.restartMirroredApp(
                                 displayId,
-                                surfaceView.holder.surface,
+                                surface,
                                 displaySize.first,
                                 displaySize.second,
                                 context.resources.displayMetrics.densityDpi,
                             )
                         }.getOrNull()
                         if (refreshed != null) {
-                            surfaceView.post {
+                            textureView.post {
                                 displayId = refreshed
-                                checkForBlackBorders()
                             }
                         }
                     }
@@ -1547,26 +1498,26 @@ private fun MirroredAppSurface(
                     runCatching { service.detachMirroredSurface(displayId) }
                 }
                 displayId = -1
+                outputSurface?.release()
+                outputSurface = null
                 worker.shutdownNow()
             }
-            surfaceView.tag = handle
+            textureView.tag = handle
 
             fun startMirror(
-                holder: android.view.SurfaceHolder,
+                surface: Surface,
                 width: Int,
                 height: Int,
             ) {
                 if (startPending || displayId >= 0 || width <= 0 || height <= 0) return
                 startPending = true
                 val generation = surfaceGeneration
-                if (displayCandidates.isEmpty()) {
-                    setCandidates(width, height)
-                }
+                applyBufferSize()
                 worker.execute {
                     val displaySize = targetDisplaySize()
                     val result = runCatching {
                         service.startMirroredApp(
-                            holder.surface,
+                            surface,
                             app.id,
                             displaySize.first,
                             displaySize.second,
@@ -1579,58 +1530,63 @@ private fun MirroredAppSurface(
                         if (createdDisplayId != null) {
                             runCatching { service.releaseMirroredApp(createdDisplayId) }
                         }
-                        if (holder.surface.isValid) {
-                            surfaceView.post {
+                        if (surface.isValid && textureView.isAvailable) {
+                            textureView.post {
                                 startMirror(
-                                    surfaceView.holder,
-                                    surfaceView.width,
-                                    surfaceView.height,
+                                    surface,
+                                    textureView.width,
+                                    textureView.height,
                                 )
                             }
                         }
                         return@execute
                     }
-                    surfaceView.post {
+                    textureView.post {
                         if (createdDisplayId != null) {
                             displayId = createdDisplayId
                             message = "觸控已連接 virtual display $displayId"
                         } else {
                             message = "框內畫面啟動失敗：${result.exceptionOrNull()?.message.orEmpty()}"
                         }
-                        if (createdDisplayId != null) {
-                            checkForBlackBorders()
-                        }
                     }
                 }
             }
 
-            surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+            textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                ) {
+                    outputSurface?.release()
+                    outputSurface = Surface(surfaceTexture)
+                    val surface = outputSurface ?: return
+                    applyBufferSize()
                     surfaceGeneration++
                     if (displayId >= 0) {
                         worker.execute {
                             runCatching {
-                                service.setMirroredSurface(displayId, holder.surface)
+                                service.setMirroredSurface(displayId, surface)
                             }.onFailure {
                                 displayId = -1
-                                surfaceView.post {
-                                    startMirror(holder, surfaceView.width, surfaceView.height)
+                                textureView.post {
+                                    startMirror(surface, textureView.width, textureView.height)
                                 }
                             }
                         }
                         return
                     }
-                    startMirror(holder, surfaceView.width, surfaceView.height)
+                    startMirror(surface, width, height)
                 }
 
-                override fun surfaceChanged(
-                    holder: android.view.SurfaceHolder,
-                    format: Int,
+                override fun onSurfaceTextureSizeChanged(
+                    surfaceTexture: SurfaceTexture,
                     width: Int,
                     height: Int,
                 ) {
+                    applyBufferSize()
                     if (displayId < 0) {
-                        startMirror(holder, width, height)
+                        outputSurface?.let { startMirror(it, width, height) }
                         return
                     }
                     resizeTask?.cancel(false)
@@ -1644,7 +1600,9 @@ private fun MirroredAppSurface(
                                     displaySize.second,
                                     context.resources.displayMetrics.densityDpi,
                                 )
-                                service.setMirroredSurface(displayId, holder.surface)
+                                outputSurface?.let {
+                                    service.setMirroredSurface(displayId, it)
+                                }
                             }
                         },
                         180L,
@@ -1652,7 +1610,9 @@ private fun MirroredAppSurface(
                     )
                 }
 
-                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                override fun onSurfaceTextureDestroyed(
+                    surfaceTexture: SurfaceTexture,
+                ): Boolean {
                     surfaceGeneration++
                     resizeTask?.cancel(false)
                     if (displayId >= 0) {
@@ -1660,21 +1620,26 @@ private fun MirroredAppSurface(
                             runCatching { service.detachMirroredSurface(displayId) }
                         }
                     }
+                    outputSurface?.release()
+                    outputSurface = null
+                    return true
                 }
-            })
 
-            surfaceView.setOnTouchListener { _, event ->
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+            }
+
+            textureView.setOnTouchListener { _, event ->
                 if (displayId < 0) return@setOnTouchListener true
                 val pointerCount = event.pointerCount.coerceAtMost(5)
                 val pointerIds = IntArray(pointerCount) { event.getPointerId(it) }
                 val displaySize = targetDisplaySize()
                 val xs = IntArray(pointerCount) {
-                    (event.getX(it) / surfaceView.width.toFloat() * displaySize.first)
+                    (event.getX(it) / textureView.width.toFloat() * displaySize.first)
                         .roundToInt()
                         .coerceIn(0, displaySize.first - 1)
                 }
                 val ys = IntArray(pointerCount) {
-                    (event.getY(it) / surfaceView.height.toFloat() * displaySize.second)
+                    (event.getY(it) / textureView.height.toFloat() * displaySize.second)
                         .roundToInt()
                         .coerceIn(0, displaySize.second - 1)
                 }
@@ -1693,42 +1658,11 @@ private fun MirroredAppSurface(
                 if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
                     event.actionMasked == android.view.MotionEvent.ACTION_CANCEL
                 ) {
-                    surfaceView.performClick()
+                    textureView.performClick()
                 }
                 true
             }
-            object : FrameLayout(context) {
-                override fun onLayout(
-                    changed: Boolean,
-                    left: Int,
-                    top: Int,
-                    right: Int,
-                    bottom: Int,
-                ) {
-                    super.onLayout(changed, left, top, right, bottom)
-                    val paneWidth = width.coerceAtLeast(1)
-                    val paneHeight = height.coerceAtLeast(1)
-                    val sourceHeight = if (
-                        paneWidth.toFloat() / paneHeight >= 1.5f
-                    ) {
-                        paneHeight
-                    } else {
-                        paneWidth
-                    }
-                    surfaceView.layout(0, 0, paneWidth, sourceHeight)
-                    surfaceView.pivotX = 0f
-                    surfaceView.pivotY = 0f
-                    surfaceView.scaleX = 1f
-                    surfaceView.scaleY = paneHeight.toFloat() / sourceHeight.toFloat()
-                }
-            }.apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                )
-                addView(surfaceView)
-                tag = handle
-            }
+            textureView
         },
         update = { view ->
             val handle = view.tag as? MirrorRefreshHandle ?: return@AndroidView
