@@ -511,6 +511,17 @@ private fun LauncherScreen(
         setLargePaneOnLeft(!largePaneOnLeft)
     }
 
+    fun swapPanesAndApps() {
+        val previousLeftApp = leftApp
+        leftApp = rightApp
+        rightApp = previousLeftApp
+        leftApp?.let { repository.savePackage(Side.LEFT, it.id) }
+            ?: repository.clearPackage(Side.LEFT)
+        rightApp?.let { repository.savePackage(Side.RIGHT, it.id) }
+            ?: repository.clearPackage(Side.RIGHT)
+        toggleLargePane()
+    }
+
     LaunchedEffect(
         sidebarVisible,
         sidebarInteractionToken,
@@ -552,13 +563,20 @@ private fun LauncherScreen(
     }
 
     LaunchedEffect(shizukuService, leftApp, rightApp) {
-        if (initialRefreshDone || shizukuService == null || (leftApp == null && rightApp == null)) {
+        if (
+            initialRefreshDone ||
+            shizukuService == null ||
+            (if (largePaneOnLeft) rightApp else leftApp) == null
+        ) {
             return@LaunchedEffect
         }
         initialRefreshDone = true
-        delay(1_500)
-        if (leftApp != null) leftRefreshToken++
-        if (rightApp != null) rightRefreshToken++
+        delay(5_000)
+        if (largePaneOnLeft) {
+            rightRefreshToken++
+        } else {
+            leftRefreshToken++
+        }
     }
 
     LaunchedEffect(repository) {
@@ -858,6 +876,7 @@ private fun LauncherScreen(
                     },
                     onOpenDrawer = { drawerOpen = true },
                     onToggleLargePane = ::toggleLargePane,
+                    onSwapPanesAndApps = ::swapPanesAndApps,
                     onRefreshLeft = {
                         leftRefreshToken++
                     },
@@ -1097,6 +1116,7 @@ private fun AppSidebar(
     onClearShortcut: (Int) -> Unit,
     onOpenDrawer: () -> Unit,
     onToggleLargePane: () -> Unit,
+    onSwapPanesAndApps: () -> Unit,
     onRefreshLeft: () -> Unit,
     onRefreshRight: () -> Unit,
 ) {
@@ -1188,6 +1208,7 @@ private fun AppSidebar(
             interactionSource = toggleInteractionSource,
             accent = Color.White,
             onClick = onToggleLargePane,
+            onLongClick = onSwapPanesAndApps,
         )
         SidebarAppSlot(
             app = shortcutSix,
@@ -1231,21 +1252,24 @@ private fun AppSidebar(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun FullscreenButton(
     pressed: Boolean,
     interactionSource: MutableInteractionSource,
     accent: Color,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .size(50.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (pressed) accent.copy(alpha = 0.35f) else Color(0xFF1E293B))
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
+                onLongClick = onLongClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
