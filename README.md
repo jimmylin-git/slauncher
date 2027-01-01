@@ -59,6 +59,8 @@ app\build\outputs\apk\release\app-release.apk
 3. 點左側與右側卡片，分別選擇 App。
 4. 按「以 3:2 啟動」。
 
+在 App Drawer 中長按任一 App，可設定或取消開機自動啟動；短按仍會直接開啟 App。系統完成開機後，SLauncher 會先啟動選定的 App，讓它完成初始化，約 5 秒後自動回到 SLauncher 桌面。
+
 ## 車機系統需求
 
 SLauncher 使用公開 Android `ActivityOptions.setLaunchBounds()` API，將左右 App task 要求為 60% / 40% 視窗邊界。車機 ROM 必須同時宣告且真正支援 `FEATURE_FREEFORM_WINDOW_MANAGEMENT`。普通 APK 無法呼叫 Framework 的 windowing-mode system API，也無法在 OEM 只開放 1:1 分屏時強制切成 freeform。

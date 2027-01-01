@@ -160,6 +160,9 @@ class MainActivity : ComponentActivity() {
     private var explicitFullscreen = false
     private var recoverAfterExplicitFullscreen = false
     private var recoverAfterUnexpectedPause = false
+    private var bootSequencePending = false
+    private var bootSequenceRunning = false
+    private var bootSequenceCompleted = false
     private val recoveryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val recoverLauncher = Runnable {
         val escapedApp = runCatching {
@@ -222,6 +225,7 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListener(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
+        bootSequencePending = intent.getBooleanExtra(EXTRA_BOOT_SEQUENCE, false)
         handleOverlayCommand(intent)
 
         setContent {
@@ -261,6 +265,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         explicitFullscreen = false
+        startBootSequenceIfNeeded()
     }
 
     override fun onStop() {
@@ -272,6 +277,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_BOOT_SEQUENCE, false)) {
+            bootSequencePending = true
+            bootSequenceCompleted = false
+            startBootSequenceIfNeeded()
+        }
         handleOverlayCommand(intent)
     }
 
@@ -292,6 +302,7 @@ class MainActivity : ComponentActivity() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         recoveryHandler.removeCallbacks(recoverLauncher)
+        recoveryHandler.removeCallbacksAndMessages(null)
         runCatching {
             if (privilegedService != null || bindingShizuku) {
                 Shizuku.unbindUserService(serviceArgs(), serviceConnection, true)
@@ -358,6 +369,54 @@ class MainActivity : ComponentActivity() {
 
     private fun showMessage(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun startBootSequenceIfNeeded() {
+        if (!bootSequencePending || bootSequenceRunning || bootSequenceCompleted) return
+        bootSequencePending = false
+        bootSequenceRunning = true
+        recoveryHandler.postDelayed(
+            {
+                val savedId = repository.bootApp()
+                val app = savedId?.let { id ->
+                    repository.loadApps().firstOrNull {
+                        it.id == id || it.packageName == id
+                    }
+                }
+                if (app == null) {
+                    bootSequenceRunning = false
+                    bootSequenceCompleted = true
+                    return@postDelayed
+                }
+                explicitFullscreen = true
+                val launched = repository.getLaunchIntent(app)?.let { launchIntent ->
+                    runCatching { startActivity(launchIntent) }.isSuccess
+                } == true
+                if (!launched) {
+                    explicitFullscreen = false
+                    bootSequenceRunning = false
+                    bootSequenceCompleted = true
+                    showMessage("無法在開機時啟動 ${app.label}")
+                    return@postDelayed
+                }
+                recoveryHandler.postDelayed(
+                    {
+                        startActivity(
+                            Intent(this, MainActivity::class.java)
+                                .addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                                ),
+                        )
+                        bootSequenceRunning = false
+                        bootSequenceCompleted = true
+                    },
+                    BOOT_APP_STARTUP_DELAY_MS,
+                )
+            },
+            BOOT_SEQUENCE_INITIAL_DELAY_MS,
+        )
     }
 
     private fun ensureOverlayPermission() {
@@ -444,7 +503,10 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val SHIZUKU_PERMISSION_REQUEST = 1407
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        private const val BOOT_SEQUENCE_INITIAL_DELAY_MS = 1_500L
+        private const val BOOT_APP_STARTUP_DELAY_MS = 5_000L
         internal const val EXTRA_OVERLAY_COMMAND = "overlay_command"
+        internal const val EXTRA_BOOT_SEQUENCE = "boot_sequence"
         internal const val COMMAND_REFRESH_LEFT = "refresh_left"
         internal const val COMMAND_REFRESH_RIGHT = "refresh_right"
         internal const val COMMAND_TOGGLE_PANES = "toggle_panes"
@@ -486,6 +548,7 @@ private fun LauncherScreen(
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
+    var bootApp by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutOne by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutTwo by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutThree by remember { mutableStateOf<InstalledApp?>(null) }
@@ -595,6 +658,8 @@ private fun LauncherScreen(
         shortcutSix = apps.firstOrNull { it.id == repository.shortcutApp(6) }
         shortcutSeven = apps.firstOrNull { it.id == repository.shortcutApp(7) }
         shortcutEight = apps.firstOrNull { it.id == repository.shortcutApp(8) }
+        bootApp = apps.firstOrNull { it.id == repository.bootApp() }
+            ?: apps.firstOrNull { it.packageName == repository.bootApp() }
         if (
             shortcutOne == null &&
             shortcutTwo == null &&
@@ -640,6 +705,30 @@ private fun LauncherScreen(
                 "選擇右側 App"
             },
             apps = apps,
+            bootAppId = if (drawerOpen) bootApp?.id else null,
+            onToggleBootApp = if (drawerOpen) {
+                { selected ->
+                    if (bootApp?.id == selected.id) {
+                        bootApp = null
+                        repository.clearBootApp()
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            "已取消 ${selected.label} 開機自動啟動",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        bootApp = selected
+                        repository.saveBootApp(selected.id)
+                        android.widget.Toast.makeText(
+                            uiContext,
+                            "開機將自動啟動 ${selected.label}",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            } else {
+                null
+            },
             onDismiss = {
                 selectingSide = null
                 selectingShortcut = null
@@ -790,7 +879,11 @@ private fun LauncherScreen(
         )
     }
 
-    BackHandler(enabled = selectingSide != null || selectingShortcut != null || drawerOpen) {
+    BackHandler(
+        enabled = selectingSide != null ||
+            selectingShortcut != null ||
+            drawerOpen,
+    ) {
         selectingSide = null
         selectingShortcut = null
         drawerOpen = false
@@ -1759,9 +1852,12 @@ private class MirrorRefreshHandle {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun AppPicker(
     title: String,
     apps: List<InstalledApp>,
+    bootAppId: String? = null,
+    onToggleBootApp: ((InstalledApp) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSelect: (InstalledApp) -> Unit,
 ) {
@@ -1808,14 +1904,28 @@ private fun AppPicker(
                         ),
                     ) {
                         items(apps, key = { it.id }) { app ->
+                            val isBootApp = app.id == bootAppId
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelect(app) }
+                                    .then(
+                                        if (onToggleBootApp == null) {
+                                            Modifier.clickable { onSelect(app) }
+                                        } else {
+                                            Modifier.combinedClickable(
+                                                onClick = { onSelect(app) },
+                                                onLongClick = { onToggleBootApp(app) },
+                                            )
+                                        },
+                                    )
                                     .height(128.dp),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = Color(0xFF182337),
+                                    containerColor = if (isBootApp) {
+                                        Color(0xFF164E63)
+                                    } else {
+                                        Color(0xFF182337)
+                                    },
                                 ),
                             ) {
                                 Column(
@@ -1846,6 +1956,14 @@ private fun AppPicker(
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
                                     )
+                                    if (isBootApp) {
+                                        Text(
+                                            text = "開機自動啟動",
+                                            color = Color(0xFF67E8F9),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
                         }

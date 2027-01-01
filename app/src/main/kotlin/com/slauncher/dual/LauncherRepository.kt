@@ -47,6 +47,17 @@ class LauncherRepository(private val context: Context) {
         preferences.edit().remove("$SHORTCUT_APP_PREFIX$index").apply()
     }
 
+    fun bootApp(): String? =
+        preferences.getString(BOOT_APP, null)
+
+    fun saveBootApp(appId: String) {
+        preferences.edit().putString(BOOT_APP, appId).apply()
+    }
+
+    fun clearBootApp() {
+        preferences.edit().remove(BOOT_APP).apply()
+    }
+
     fun getLaunchIntent(app: InstalledApp): Intent? {
         val intent = app.activityClassName?.let { className ->
             Intent(Intent.ACTION_MAIN).setClassName(app.packageName, className)
@@ -72,6 +83,7 @@ class LauncherRepository(private val context: Context) {
         private const val PREFERENCES = "launcher_selection"
         private const val SPLIT_FRACTION = "split_fraction"
         private const val SHORTCUT_APP_PREFIX = "shortcut_app_"
+        private const val BOOT_APP = "boot_app"
     }
 }
 
