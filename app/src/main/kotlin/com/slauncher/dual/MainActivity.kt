@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
     private var bindingShizuku = false
     private var overlayCommand by mutableStateOf<String?>(null)
     private var overlayCommandToken by mutableIntStateOf(0)
+    private var launcherForegroundToken by mutableIntStateOf(0)
     private var overlayPermissionRequested = false
     private var explicitFullscreen = false
     private var recoverAfterExplicitFullscreen = false
@@ -236,6 +237,7 @@ class MainActivity : ComponentActivity() {
                     shizukuService = if (shizukuReady) privilegedService else null,
                     overlayCommand = overlayCommand,
                     overlayCommandToken = overlayCommandToken,
+                    launcherForegroundToken = launcherForegroundToken,
                     onOpenFullscreen = ::openAppFullscreen,
                 )
             }
@@ -245,6 +247,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         launcherVisible = true
+        launcherForegroundToken++
         LauncherOverlayService.notifyVisibility(this)
         autoConnectShizuku()
     }
@@ -525,6 +528,7 @@ private fun LauncherScreen(
     shizukuService: IShizukuLauncherService?,
     overlayCommand: String?,
     overlayCommandToken: Int,
+    launcherForegroundToken: Int,
     onOpenFullscreen: (InstalledApp) -> Unit,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
@@ -625,16 +629,18 @@ private fun LauncherScreen(
         }
     }
 
-    LaunchedEffect(shizukuService, leftApp, rightApp) {
+    LaunchedEffect(shizukuService, leftApp, rightApp, launcherForegroundToken) {
         if (
             initialRefreshDone ||
             shizukuService == null ||
+            !MainActivity.isLauncherVisible() ||
             (if (largePaneOnLeft) rightApp else leftApp) == null
         ) {
             return@LaunchedEffect
         }
-        initialRefreshDone = true
         delay(5_000)
+        if (!MainActivity.isLauncherVisible()) return@LaunchedEffect
+        initialRefreshDone = true
         if (largePaneOnLeft) {
             rightRefreshToken++
         } else {
