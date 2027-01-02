@@ -380,43 +380,55 @@ class MainActivity : ComponentActivity() {
         bootSequenceRunning = true
         recoveryHandler.postDelayed(
             {
-                val savedId = repository.bootApp()
-                val app = savedId?.let { id ->
-                    repository.loadApps().firstOrNull {
-                        it.id == id || it.packageName == id
+                val apps = repository.loadApps()
+                val bootApps = repository.bootApps().mapNotNull { id ->
+                    apps.firstOrNull { app ->
+                        app.id == id || app.packageName == id
                     }
                 }
-                if (app == null) {
+                if (bootApps.isEmpty()) {
                     bootSequenceRunning = false
                     bootSequenceCompleted = true
                     return@postDelayed
                 }
-                explicitFullscreen = true
-                val launched = repository.getLaunchIntent(app)?.let { launchIntent ->
-                    runCatching { startActivity(launchIntent) }.isSuccess
-                } == true
-                if (!launched) {
-                    explicitFullscreen = false
-                    bootSequenceRunning = false
-                    bootSequenceCompleted = true
-                    showMessage("無法在開機時啟動 ${app.label}")
-                    return@postDelayed
-                }
-                recoveryHandler.postDelayed(
-                    {
-                        startActivity(
-                            Intent(this, MainActivity::class.java)
-                                .addFlags(
-                                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                                ),
-                        )
+                fun launchNext(index: Int) {
+                    if (index >= bootApps.size) {
                         bootSequenceRunning = false
                         bootSequenceCompleted = true
-                    },
-                    BOOT_APP_STARTUP_DELAY_MS,
-                )
+                        return
+                    }
+                    val app = bootApps[index]
+                    explicitFullscreen = true
+                    val launched = repository.getLaunchIntent(app)?.let { launchIntent ->
+                        runCatching { startActivity(launchIntent) }.isSuccess
+                    } == true
+                    if (!launched) {
+                        explicitFullscreen = false
+                        showMessage("無法在開機時啟動 ${app.label}")
+                        recoveryHandler.post {
+                            launchNext(index + 1)
+                        }
+                        return
+                    }
+                    recoveryHandler.postDelayed(
+                        {
+                            startActivity(
+                                Intent(this@MainActivity, MainActivity::class.java)
+                                    .addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                                    ),
+                            )
+                            recoveryHandler.postDelayed(
+                                { launchNext(index + 1) },
+                                BOOT_SEQUENCE_INITIAL_DELAY_MS,
+                            )
+                        },
+                        BOOT_APP_STARTUP_DELAY_MS,
+                    )
+                }
+                launchNext(0)
             },
             BOOT_SEQUENCE_INITIAL_DELAY_MS,
         )
@@ -552,7 +564,7 @@ private fun LauncherScreen(
     var selectingSide by remember { mutableStateOf<Side?>(null) }
     var selectingShortcut by remember { mutableStateOf<Int?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
-    var bootApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var bootAppIds by remember { mutableStateOf(listOf<String>()) }
     var shortcutOne by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutTwo by remember { mutableStateOf<InstalledApp?>(null) }
     var shortcutThree by remember { mutableStateOf<InstalledApp?>(null) }
@@ -664,8 +676,7 @@ private fun LauncherScreen(
         shortcutSix = apps.firstOrNull { it.id == repository.shortcutApp(6) }
         shortcutSeven = apps.firstOrNull { it.id == repository.shortcutApp(7) }
         shortcutEight = apps.firstOrNull { it.id == repository.shortcutApp(8) }
-        bootApp = apps.firstOrNull { it.id == repository.bootApp() }
-            ?: apps.firstOrNull { it.packageName == repository.bootApp() }
+        bootAppIds = repository.bootApps()
         if (
             shortcutOne == null &&
             shortcutTwo == null &&
@@ -711,26 +722,25 @@ private fun LauncherScreen(
                 "選擇右側 App"
             },
             apps = apps,
-            bootAppId = if (drawerOpen) bootApp?.id else null,
+            bootAppIds = if (drawerOpen) bootAppIds else emptyList(),
             onToggleBootApp = if (drawerOpen) {
                 { selected ->
-                    if (bootApp?.id == selected.id) {
-                        bootApp = null
-                        repository.clearBootApp()
+                    if (bootAppIds.contains(selected.id)) {
+                        bootAppIds = bootAppIds - selected.id
                         android.widget.Toast.makeText(
                             uiContext,
                             "已取消 ${selected.label} 開機自動啟動",
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                     } else {
-                        bootApp = selected
-                        repository.saveBootApp(selected.id)
+                        bootAppIds = bootAppIds + selected.id
                         android.widget.Toast.makeText(
                             uiContext,
-                            "開機將自動啟動 ${selected.label}",
+                            "已加入 ${selected.label}（目前共 ${bootAppIds.size} 個開機 App）",
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                     }
+                    repository.saveBootApps(bootAppIds)
                 }
             } else {
                 null
@@ -1862,7 +1872,7 @@ private class MirrorRefreshHandle {
 private fun AppPicker(
     title: String,
     apps: List<InstalledApp>,
-    bootAppId: String? = null,
+    bootAppIds: List<String> = emptyList(),
     onToggleBootApp: ((InstalledApp) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSelect: (InstalledApp) -> Unit,
@@ -1910,7 +1920,7 @@ private fun AppPicker(
                         ),
                     ) {
                         items(apps, key = { it.id }) { app ->
-                            val isBootApp = app.id == bootAppId
+                            val isBootApp = app.id in bootAppIds
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()

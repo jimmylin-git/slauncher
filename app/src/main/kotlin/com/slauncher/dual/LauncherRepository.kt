@@ -47,15 +47,29 @@ class LauncherRepository(private val context: Context) {
         preferences.edit().remove("$SHORTCUT_APP_PREFIX$index").apply()
     }
 
-    fun bootApp(): String? =
-        preferences.getString(BOOT_APP, null)
-
-    fun saveBootApp(appId: String) {
-        preferences.edit().putString(BOOT_APP, appId).apply()
+    fun bootApps(): List<String> {
+        val current = preferences.getString(BOOT_APPS, null)
+            ?.split('\n')
+            ?.filter(String::isNotBlank)
+            ?.distinct()
+        if (current != null) return current
+        val legacy = preferences.getString(LEGACY_BOOT_APP, null) ?: return emptyList()
+        saveBootApps(listOf(legacy))
+        return listOf(legacy)
     }
 
-    fun clearBootApp() {
-        preferences.edit().remove(BOOT_APP).apply()
+    fun saveBootApps(appIds: List<String>) {
+        preferences.edit()
+            .putString(BOOT_APPS, appIds.distinct().joinToString("\n"))
+            .remove(LEGACY_BOOT_APP)
+            .apply()
+    }
+
+    fun clearBootApps() {
+        preferences.edit()
+            .remove(BOOT_APPS)
+            .remove(LEGACY_BOOT_APP)
+            .apply()
     }
 
     fun getLaunchIntent(app: InstalledApp): Intent? {
@@ -83,7 +97,8 @@ class LauncherRepository(private val context: Context) {
         private const val PREFERENCES = "launcher_selection"
         private const val SPLIT_FRACTION = "split_fraction"
         private const val SHORTCUT_APP_PREFIX = "shortcut_app_"
-        private const val BOOT_APP = "boot_app"
+        private const val BOOT_APPS = "boot_apps"
+        private const val LEGACY_BOOT_APP = "boot_app"
     }
 }
 
